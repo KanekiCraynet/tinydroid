@@ -16,7 +16,7 @@ public class Fast {
     static int virt(int n) { Shape[] v = { new Square(3), new Circle(4), new Side(5, 6), new Square(8) }; int s = 0; for (int i = 0; i < n; i++) s += v[i & 3].area(i); return s; }
     static int mono(int n) { Shape v = new Square(3); int s = 0; for (int i = 0; i < n; i++) s += v.area(i); return s; }
     static int acc(int n) { Fast a = new Fast(); for (int i = 0; i < n; i++) a.setF(a.getF() + i); return a.getF(); }
-    static int strs(int n) { int h = 0; String s = "halo world that lebar"; for (int i = 0; i < n; i++) { for (int k = 0; k < s.length(); k++) h = h * 31 + s.charAt(k); } return h; }
+    static int strs(int n) { int h = 0; String s = "halo world that wide"; for (int i = 0; i < n; i++) { for (int k = 0; k < s.length(); k++) h = h * 31 + s.charAt(k); } return h; }
     static int build(int n) { int h = 0; for (int i = 0; i < n; i++) { StringBuilder b = new StringBuilder(); b.append("a").append(i).append(':').append(i * 2); h = h * 31 + b.toString().hashCode(); } return h; }
     static double dbl(int n) { double s = 0; float f = 1; for (int i = 1; i < n; i++) { s += 1.0 / i * (i % 3 - 1); f = f * 1.0001f + (float) s; if (f > 1e6f) f = -f / 3; s += (int) f * 1e-9 + (long) (s * 1000) * 1e-12; } return s + f; }
     static int exc(int n) { int h = 0; int[] a = new int[8]; for (int i = 0; i < n; i++) { try { h += a[i & 15]; a[i & 7] += i; Object o = (i & 31) == 0 ? null : "x"; h += o.hashCode(); if ((i & 63) == 5) throw new IllegalStateException("e" + i); h += 100 / (i & 3); } catch (ArrayIndexOutOfBoundsException e) { h += 3; } catch (NullPointerException e) { h ^= 77; } catch (ArithmeticException e) { h += 9; } catch (IllegalStateException e) { h += e.getMessage().length(); } finally { h = h * 3 + 1; } } return h; }
@@ -35,7 +35,7 @@ public class Fast {
     static void run(Suite s) {
         s.test("hot numbers", () -> {
             Suite.eq(fib(27), 196418); Suite.eq(loops(3000000), -1945528627); Suite.eq(longs(500000), 2242247671584845974L); Suite.eq(sieve(400000), 33860);
-            Suite.eq(Double.doubleToRawLongBits(dbl(500000)), -4241902432818298880L); Suite.eq(sw(800000), -631805614); Suite.eq(strs(30000), -936249856);
+            Suite.eq(Double.doubleToRawLongBits(dbl(500000)), -4241902432818298880L); Suite.eq(sw(800000), -631805614); Suite.eq(strs(30000), -1045275424);
         });
         s.test("hot objects", () -> {
             cnt = 0; Suite.eq(fields(500000), -1568660992); Suite.eq(virt(600000), -176313216); Suite.eq(mono(600000), -383526432); Suite.eq(acc(1000000), 1783293664);

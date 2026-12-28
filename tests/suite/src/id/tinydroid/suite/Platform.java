@@ -213,7 +213,7 @@ class Platform {
             File f = new File(s.getCacheDir(), "number.txt"); Files.write(f.toPath(), "number".getBytes());
             try (android.os.ParcelFileDescriptor d = android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
                 File g = new File("/proc/self/fd/" + d.getFd());
-                eq(g.canRead(), true); eq(g.length(), 5L); eq(g.getCanonicalPath(), f.getCanonicalPath()); eq(Os.readlink(g.getPath()), f.getCanonicalPath());
+                eq(g.canRead(), true); eq(g.length(), 6L); eq(g.getCanonicalPath(), f.getCanonicalPath()); eq(Os.readlink(g.getPath()), f.getCanonicalPath());
                 eq(new String(Files.readAllBytes(g.toPath())), "number"); try (FileInputStream i = new FileInputStream(g)) { eq(i.read(), (int) 'n'); }
             }
             eq(new File("/proc/self/fd/9999").exists(), false);
