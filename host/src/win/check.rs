@@ -678,7 +678,7 @@ fn heir(l: &str, s: &str) -> Option<()> {
     println!("{}", c.read(&mut b).map_or_else(|e| e.raw_os_error().unwrap_or(0), |_| 0));
     c.set_nonblocking(false).ok()?;
     c.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
-    c.write_all(b"ready").ok()?;
+    c.write_all(b"done").ok()?;
     c.read_exact(&mut b).ok()?;
     c.write_all(&b).ok()?;
     l.set_nonblocking(true).ok()?;
@@ -700,7 +700,7 @@ fn sockets(_: &str) {
         drop(s);
         c.set_read_timeout(Some(Duration::from_secs(15)))?;
         let mut b = [0u8; 4];
-        let live = c.read_exact(&mut b).is_ok() && &b == b"ready" && c.write_all(b"halo").is_ok() && c.read_exact(&mut b).is_ok() && &b == b"halo";
+        let live = c.read_exact(&mut b).is_ok() && &b == b"done" && c.write_all(b"halo").is_ok() && c.read_exact(&mut b).is_ok() && &b == b"halo";
         let mut d = TcpStream::connect(to)?;
         d.set_read_timeout(Some(Duration::from_secs(15)))?;
         let mut b = [0u8; 5];
