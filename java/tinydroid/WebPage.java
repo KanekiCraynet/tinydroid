@@ -292,7 +292,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     /** Open an authorization page in the real browser (serve client / host), once per page. */
     private void hand(String u, boolean force) {
         long now = SystemClock.uptimeMillis();
-        if (u.equals(handed) && now - handedAt < 10000) return; // same window both paths: a retry after it reopens the browser
+        if (u.equals(handed) && (!force || now - handedAt < 500)) return; // automatic handoff once per load (load() clears handed on a fresh OAuth load, so returning from the browser does not bounce out again); a deliberate click retries after a short burst window
         handed = u; handedAt = now;
         Uri a = Uri.parse(u);
         Log.i("tinydroid", "web: oauth outside " + a.getHost() + a.getPath());
