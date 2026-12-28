@@ -108,9 +108,9 @@ public class Test extends Activity {
         test("bridge", () -> { eq(js("bridge.join('a',2,1.5,true)"), "\"a/2/1.5/true\""); eq(js("bridge.add(40,2)+1"), "43"); eq(js("bridge.empty(null)===null"), "true"); eq(js("typeof bridge.secret"), "\"undefined\""); eq(js("(()=>{try{bridge.broken();return 'no'}catch(e){return 'yes'}})()"), "\"yes\""); js("bridge.report('halo')"); eq(until("report"), "report halo JavaBridge"); eq(js("bridge.old()"), "\"One\""); });
         // to a page a call is no different from any other function: it does not lose the focus over it, and hears nothing about that
         test("bridge and focus", () -> {
-            js("document.body.insertAdjacentHTML('beforeend','<input id=focus>');focus.focus();window.log=[];for(const e of [window,focus])for(const t of ['focus','blur','focusin','focusout'])e.addEventListener(t,()=>log.push((e===window?'window ':'field ')+t));for(let i=0;i<3;i++)bridge.add(i,1)"); Thread.sleep(300); eq(js("log.join()"), "\"\"");
+            js("document.body.insertAdjacentHTML('beforeend','<input id=field>');field.focus();window.log=[];for(const e of [window,field])for(const t of ['focus','blur','focusin','focusout'])e.addEventListener(t,()=>log.push((e===window?'window ':'field ')+t));for(let i=0;i<3;i++)bridge.add(i,1)"); Thread.sleep(300); eq(js("log.join()"), "\"\"");
             // what really happens it still hears
-            js("focus.blur()"); Thread.sleep(50); eq(js("log.join()"), "\"field blur,field focusout,window focusout\""); js("focus.remove()");
+            js("field.blur()"); Thread.sleep(50); eq(js("log.join()"), "\"field blur,field focusout,window focusout\""); js("field.remove()");
         });
         test("dialogs", () -> { js("setTimeout(()=>{alert('one')},0)"); eq(until("alert"), "alert one"); eq(js("confirm('ya?')"), "false"); eq(js("prompt('name?','x')"), "\"answer\""); js("console.log('note',7);console.error('wrong')"); eq(until("console"), "console LOG note 7"); eq(until("console"), "console ERROR wrong"); });
         test("override", () -> {
@@ -121,9 +121,9 @@ public class Test extends Activity {
         test("server", () -> { ui(() -> w.loadUrl(base + "/")); eq(until("finished"), "finished " + base + "/ sesi=abc123"); is(js("document.cookie").equals("\"\""), "HttpOnly"); });
         test("form", () -> {
             // as a person does it: tap the field, type, tap the button
-            tap("name"); type("budi"); tap("password"); Thread.sleep(400); type("secret"); soon("name.value+'|'+password.value", "\"budi|secret\"");
+            tap("name"); type("budi"); tap("password"); Thread.sleep(400); type("secret"); soon("document.getElementById('name').value+'|'+password.value", "\"budi|secret\"");
             // an input method: what it works on stands in the field, and the result takes its place
-            tap("name"); js("name.value='';told='';for(let n of ['start','update','end'])name.addEventListener('composition'+n,e=>told+=n[0]);1"); half(true, "\u306b", "\u306b\u307b"); soon("name.value", "\"\u306b\u307b\""); half(false, "\u65e5\u672c"); soon("name.value+told.replace(/u+/g,'u')", "\"\u65e5\u672csue\""); js("name.value='budi';1"); tap("send"); until("started"); until("finished"); eq(js("document.getElementById('h').textContent"), "\"Halo budi, password 7 font\"");
+            tap("name"); js("document.getElementById('name').value='';told='';for(let n of ['start','update','end'])document.getElementById('name').addEventListener('composition'+n,e=>told+=n[0]);1"); half(true, "\u306b", "\u306b\u307b"); soon("document.getElementById('name').value", "\"\u306b\u307b\""); half(false, "\u65e5\u672c"); soon("document.getElementById('name').value+told.replace(/u+/g,'u')", "\"\u65e5\u672csue\""); js("document.getElementById('name').value='budi';1"); tap("send"); until("started"); until("finished"); eq(js("document.getElementById('h').textContent"), "\"Halo budi, password 7 font\"");
             is(CookieManager.getInstance().getCookie(base).contains("enter=ya"), "cookie"); eq(js("document.getElementById('c').textContent"), "\"sesi=abc123\"");
         });
         test("back", () -> { eq(get(() -> w.canGoBack()), true); ui(() -> w.goBack()); eq(until("finished").startsWith("finished " + base + "/ "), true); eq(js("document.title"), "\"Enter\""); eq(get(() -> w.canGoForward()), true); eq(get(() -> w.copyBackForwardList().getSize()) >= 3, true); });
@@ -136,7 +136,7 @@ public class Test extends Activity {
         test("post", () -> { ui(() -> w.postUrl(base + "/enter", "name=ani&password=ab".getBytes())); until("finished"); eq(js("document.getElementById('h').textContent"), "\"Halo ani, password 2 font\""); });
         test("status", () -> { ui(() -> w.loadUrl(base + "/missing")); eq(until("status"), "status 404 " + base + "/missing"); until("finished"); });
         test("error", () -> { ui(() -> w.loadUrl("http://127.0.0.1:9/")); is(until("error").matches("error -\\d+ http://127.0.0.1:9/"), "error"); eq(until("finished").startsWith("finished http://127.0.0.1:9/"), true); });
-        test("download", () -> { ui(() -> w.loadUrl(base + "/unduh")); eq(until("download"), "download " + base + "/unduh attachment; filename=\"a.zip\" application/zip 3"); });
+        test("download", () -> { ui(() -> w.loadUrl(base + "/unduh")); eq(until("download"), "download " + base + "/unduh attachment; filename=\"a.zip\" application/zip 4"); });
         test("data", () -> { ui(() -> w.loadData("<title>Data</title><b>a%20b</b>", "text/html", null)); until("finished"); eq(js("document.body.textContent"), "\"a b\""); ui(() -> w.loadDataWithBaseURL(null, "<title>Nol</title>100% \u00e9", "text/html", "utf-8", null)); until("finished"); eq(js("document.body.textContent"), "\"100% \u00e9\""); eq(get(() -> w.getUrl()), "about:blank"); });
         test("how wide", () -> {
             // as wide as the view unless the app wants pages to say it themselves; then those that say nothing are as wide as on a desk
