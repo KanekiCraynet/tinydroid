@@ -1,14 +1,14 @@
 #!/bin/bash
-# random.sh [first seed] [how many] [methods in each]: random Java programs (random.py), interpreted, translated, and on the JVM of this computer,
+# random.sh [first seed] [how many] [methods in each]: random Java programs (random-programs.py), interpreted, translated, and on the JVM of this computer,
 # must print the same. All programs are in one DEX file (two from about 140 on), laid out in the two ways that d8 knows. What takes long is d8, so the
-# programs stay in target/random until random.py changes. When something differs, the logs are in $O (default target/random/log).
+# programs stay in target/random until random-programs.py changes. When something differs, the logs are in $O (default target/random/log).
 #   MAKE=1         only make the programs, which needs no device
 #   GC="1024 96"   collect after so many KiB (each of them; less than 64 is: after every object)   HOW="0 all kept"   what to compare (TINYDROID_DEX; kept: translated, and four times with the same data, so that the later ones take their code from files, the last one from what the third one made of them)
-cd "$(dirname "$0")/.."; F=${1:-1}; N=${2:-24}; M=${3:-40}; H=$(sha256sum tests/random.py | cut -c1-12); C=target/random/$H-$F-$N-$M; O=${O:-target/random/log}; rm -rf $O; mkdir -p $O
+cd "$(dirname "$0")/.."; F=${1:-1}; N=${2:-24}; M=${3:-40}; H=$(sha256sum tests/random-programs.py | cut -c1-12); C=target/random/$H-$F-$N-$M; O=${O:-target/random/log}; rm -rf $O; mkdir -p $O
 B=${BT:-${TOOLS:-$HOME/tinydroid-tools}/android-15}; BIN=$(realpath ${BIN:-target/${P:-quick}/tinydroid}); SYS=$(realpath ${SYS:-image}); A=${PF:-${TOOLS:-$HOME/tinydroid-tools}/android-11/android.jar}
 make() {
     find target/random -mindepth 1 -maxdepth 1 -name '*-*-*-*' ! -name "$H-*" -exec rm -rf {} +
-    rm -rf $C; mkdir -p $C/{s,c,d,g}; python3 -I tests/random.py $C/s $F $N $M || return 1
+    rm -rf $C; mkdir -p $C/{s,c,d,g}; python3 -I tests/random-programs.py $C/s $F $N $M || return 1
     javac -J-Xshare:auto -nowarn --release 8 -Xlint:none -d $C/c $C/s/Main.java $C/s/a*/Main.java 2> $C/log || { echo "no program: $(grep -m3 error $C/log)"; return 1; }
     (cd $C/c && jar cf0 ../c.jar .); java -Xshare:auto -cp $C/c Main > $C/jvm.txt 2>> $C/log & local v=$! x D="java -Xshare:auto -cp $B/lib/d8.jar com.android.tools.r8.D8 --min-api 23 --lib $A"
     $D --release --output $C/d $C/c.jar >> $C/log 2>&1 & x=$!
