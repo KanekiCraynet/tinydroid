@@ -124,10 +124,10 @@ public class Suite extends Activity {
         test("files", () -> {
             Path d = getFilesDir().toPath().resolve("n/a/b");
             Files.createDirectories(d);
-            Files.write(d.resolve("x.txt"), "one\ndua\n".getBytes());
+            Files.write(d.resolve("x.txt"), "one\ntwo\n".getBytes());
             eq(Files.readAllLines(d.resolve("x.txt")).size(), 2);
             Files.copy(d.resolve("x.txt"), d.resolve("y.txt")); Files.move(d.resolve("y.txt"), d.resolve("z.txt"));
-            eq(Files.exists(d.resolve("y.txt")), false); eq(Files.size(d.resolve("z.txt")), 9L);
+            eq(Files.exists(d.resolve("y.txt")), false); eq(Files.size(d.resolve("z.txt")), 8L);
             try { Files.newInputStream(d.resolve("none")); eq(1, 2); } catch (NoSuchFileException e) { }
             int[] n = { 0 };
             Files.walk(getFilesDir().toPath().resolve("n")).sorted(Comparator.reverseOrder()).forEach(p -> { n[0]++; p.toFile().delete(); });
