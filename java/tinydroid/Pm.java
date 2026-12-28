@@ -288,7 +288,7 @@ public abstract class Pm extends IPackageManager.Stub {
     public boolean hasSigningCertificate(String n, byte[] cert, int type) { return signed(pkg(n), cert, type); }
     public boolean hasUidSigningCertificate(int uid, byte[] cert, int type) { String[] n = getPackagesForUid(uid); return n != null && signed(pkg(n[0]), cert, type); }
     /** Does the app that asks know this package? */
-    private boolean there(String n) { return "android".equals(n) || visible(n) && Apps.find(n) != null; }
+    private boolean there(String n) { return "android".equals(n) || app != null && app.packageName.equals(n) || visible(n) && Apps.find(n) != null; }
     public String getInstallerPackageName(String n) {
         // (stores ask about one app after the other, and to look for one takes a file for each that is installed: once is enough)
         Apps.App a = visible(n) ? Apps.find(n) : null;
