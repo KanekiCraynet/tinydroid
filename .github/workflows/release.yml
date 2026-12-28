@@ -26,7 +26,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "TAG=$tag" >> "$GITHUB_ENV"
       - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
       - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
-      - run: bash tools/dev/siapkan.sh -y
+      - run: bash tools/dev/prepare.sh -y
       - run: bash tools/release.sh out
       - name: a draft that nobody sees yet
         run: |

@@ -749,12 +749,12 @@ impl Vm {
     }
     pub fn arr_refs(&mut self, c: ClassId, b: &[Ref]) -> Ref {
         let r = self.heap.new_arr(c, b.len() as u32);
-        for (i, v) in b.iter().enumerate() { self.heap.aset(r, i as u32, *v); }
+        for (i, v) in b.iter().enumerate() { self.heap.asset(r, i as u32, *v); }
         r
     }
     pub fn arr_strs(&mut self, b: &[String]) -> Ref {
         let r = self.heap.new_arr(self.k.string_arr, b.len() as u32);
-        for (i, v) in b.iter().enumerate() { let s = self.str_new(v); self.heap.aset(r, i as u32, s); }
+        for (i, v) in b.iter().enumerate() { let s = self.str_new(v); self.heap.asset(r, i as u32, s); }
         r
     }
 
@@ -1667,9 +1667,9 @@ impl Vm {
         s.push_str(&format!("{}; strings of the code {} in {} KiB\n", self.answers.report(), u.0, u.1 >> 10));
         let l = self.heap.layouts.sizes();
         s.push_str(&format!("hashes of methods {} KiB, interface lists {} KiB, statics {} KiB, class map {} KiB, other names {}, layouts {} in {} KiB and {} for the classes\n", self.sigs.bytes() >> 10, self.words.bytes() >> 10, self.slots.bytes() >> 10, self.class_map.bytes() >> 10, self.aliases.len(), l.0, l.2 >> 10, l.1 >> 10));
-        let ini = (1..self.classes.len()).filter(|i| self.cls(*i).status == Status::Initialized).count();
+        let thisone = (1..self.classes.len()).filter(|i| self.cls(*i).status == Status::Initialized).count();
         let run = (1..self.methods.len()).filter(|i| { let x = self.mth(*i); x.flags & MF_CHECKED != 0 && x.code != 0 }).count();
-        s.push_str(&format!("classes {} (initialised {ini}), methods {} of {} (ran {run}), sizes {} {}", self.classes.len(), self.methods.len(), self.made.len(), std::mem::size_of::<Class>(), std::mem::size_of::<Method>()));
+        s.push_str(&format!("classes {} (initialised {thisone}), methods {} of {} (ran {run}), sizes {} {}", self.classes.len(), self.methods.len(), self.made.len(), std::mem::size_of::<Class>(), std::mem::size_of::<Method>()));
         s
     }
     /// Where the tables of the runtime lie, for the profiler of the host: what it is, address, bytes

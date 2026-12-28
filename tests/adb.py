@@ -172,7 +172,7 @@ def scripts(d):
 def scripted(d):
     def run(apk, s): r = subprocess.run([*d.args[:3], '--data', d.dir + '/script', '--no-adb', apk, '--script', s], capture_output=True, text=True, timeout=60); return r.returncode, r.stdout + r.stderr
     c, s = run(APK['dev'], 'until Main 9000; wait 300; tap 200 200; wait 300; key 4; wait 200; mem'); d.ok('a script taps', c == 0 and 'Dev: pressed 1' in s, s[-900:])
-    for x in ('tap 200 200', 'press 200 200 10', 'release 1 1', 'swipe 1 1 2 2 100', 'key 4', 'text a', 'hold 4 10', 'open 200 200', 'jari 1 1 1 2 2 1 1', 'jelajah 3 1', 'views'):
+    for x in ('tap 200 200', 'press 200 200 10', 'release 1 1', 'swipe 1 1 2 2 100', 'key 4', 'text a', 'hold 4 10', 'open 200 200', 'finger 1 1 1 2 2 1 1', 'browse 3 1', 'views'):
         c, s = run(APK['rel'], f'until Main 9000; wait 100; {x}; say still there; mem'); w = x.split()[0]; d.ok(f'released: script, {w}', c == 1 and re.search(f'^error: {w}: {NOT}', s, re.M) and 'mem :' not in s and 'pressed' not in s, s[-900:])
 
 def instrument(d):
@@ -382,17 +382,17 @@ def tools(d):
     # React Native
     d.eq('run-android', (d.a('reverse', 'tcp:8081', 'tcp:8081')[0], d.a('reverse', '--remove-all')[0]), (0, 0)); d.says('the menu for developers', 0, r'\A\Z', 'shell', 'input keyevent 82'); d.says('reload', 0, r'\A\Z', 'shell', 'input text "RR"')
     # an app in parts: a base, and later one that is added
-    r = subprocess.run(['bash', f'{HERE}/tests/bagian/build.sh', f'{d.dir}/parts'], capture_output=True, text=True); S = f'{d.dir}/parts/'; d.says('install-multiple', 0, '^Success$', 'install-multiple', *(S + x for x in ('base.apk', 'config.arm64_v8a.apk', 'config.in.apk'))); d.says('one more part', 0, '^Success$', 'install-multiple', '-p', 'id.tinydroid.bagian', S + 'fitur.apk'); d.eq('all of them are there', len(d.out('pm path id.tinydroid.bagian').split('\n')), 4)
-    d.says('uninstall', 0, r'\ASuccess\Z', 'uninstall', 'id.tinydroid.bagian'); d.says('uninstall again', 1, '^Failure \\[DELETE_FAILED_INTERNAL_ERROR\\]$', 'uninstall', 'id.tinydroid.bagian')
+    r = subprocess.run(['bash', f'{HERE}/tests/split/build.sh', f'{d.dir}/parts'], capture_output=True, text=True); S = f'{d.dir}/parts/'; d.says('install-multiple', 0, '^Success$', 'install-multiple', *(S + x for x in ('base.apk', 'config.arm64_v8a.apk', 'config.in.apk'))); d.says('one more part', 0, '^Success$', 'install-multiple', '-p', 'id.tinydroid.split', S + 'feature.apk'); d.eq('all of them are there', len(d.out('pm path id.tinydroid.split').split('\n')), 4)
+    d.says('uninstall', 0, r'\ASuccess\Z', 'uninstall', 'id.tinydroid.split'); d.says('uninstall again', 1, '^Failure \\[DELETE_FAILED_INTERNAL_ERROR\\]$', 'uninstall', 'id.tinydroid.split')
 
 PARTS = (hands, scripts, instrument, shell, installer, pictures, network, tools)
 def other_dev():
     """The app under its own name, signed with another key"""
-    o = f'{HERE}/target/dev2.apk'; b = os.environ.get('ALAT') or os.path.expanduser('~/tinydroid-alat')
+    o = f'{HERE}/target/dev2.apk'; b = os.environ.get('TOOLS') or os.path.expanduser('~/tinydroid-tools')
     subprocess.run(['java', '-jar', f'{b}/android-15/lib/apksigner.jar', 'sign', '--ks', f'{HERE}/target/other.keystore', '--ks-pass', 'pass:android', '--out', o, APK['dev']], capture_output=True, check=True); return o
 if __name__ == '__main__':
     if sys.argv[1] == 'halves': halves(int(sys.argv[2])); sys.exit()
-    APK = build(); d = Device(os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), int(os.environ.get('PORT', 6300)), os.environ.get('ADB') or shutil.which('adb') or os.path.expanduser('~/tinydroid-alat/platform-tools/adb'))
+    APK = build(); d = Device(os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), int(os.environ.get('PORT', 6300)), os.environ.get('ADB') or shutil.which('adb') or os.path.expanduser('~/tinydroid-tools/platform-tools/adb'))
     try:
         for n in ('dev', 'rel', 'other'): d.says(f'install {n}', 0, '^Success$', 'install', '-r', APK[n])
         for f in PARTS:

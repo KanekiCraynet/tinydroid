@@ -14,7 +14,7 @@ int fork(void), vfork(void), pipe(int *), pipe2(int *, int), dup2(int, int), clo
 static int number = 7;
 /// 0, or which step went wrong. `me`: this program, `lib`: another library of the app
 static int parent(char *me, char *lib, char **e) {
-    int k = 0, to[2], from[2], err[2], st = -1, pid; char b[300]; char *v[] = { me, "salin", 0 }, *none[] = { "nihil", 0 }, *tidur[] = { me, "tidur", 0 }; long n, all = 0;
+    int k = 0, to[2], from[2], err[2], st = -1, pid; char b[300]; char *v[] = { me, "copy", 0 }, *none[] = { "nihil", 0 }, *sleep[] = { me, "sleep", 0 }; long n, all = 0;
     OK(access(lib, 0) == 0); OK(waitpid(-1, &st, 0) == -1 && *__errno() == 10);
     // what goes in comes back, each bit turned; this side keeps its files and its variables
     OK(pipe(to) == 0 && pipe(from) == 0); int mark = 11;
@@ -26,15 +26,15 @@ static int parent(char *me, char *lib, char **e) {
     close(err[1]); OK(read(err[0], &st, 4) == 4 && st == 2); close(err[0]); OK(waitpid(-1, &st, 0) == pid && st == 127 << 8);
     pid = fork(); if (pid == 0) _exit(3); OK(waitpid(pid, &st, 0) == pid && st == 3 << 8); OK(waitpid(pid, &st, 0) == -1);
     // one that would go on for ever
-    OK(pipe(from) == 0); pid = fork(); if (pid == 0) { dup2(from[1], 1); execve(tidur[0], tidur, e); _exit(1); } close(from[1]); OK(read(from[0], b, 1) == 1); OK(kill(pid, 0) == 0 && kill(pid, 15) == 0); OK(waitpid(pid, &st, 0) == pid && st == 15); close(from[0]);
-    OK(system("exit 5") == 5 << 8); snprintf(b, 300, "echo dari cangkang | %s salin | %s salin", me, me); OK(system(b) == 0);
+    OK(pipe(from) == 0); pid = fork(); if (pid == 0) { dup2(from[1], 1); execve(sleep[0], sleep, e); _exit(1); } close(from[1]); OK(read(from[0], b, 1) == 1); OK(kill(pid, 0) == 0 && kill(pid, 15) == 0); OK(waitpid(pid, &st, 0) == pid && st == 15); close(from[0]);
+    OK(system("exit 5") == 5 << 8); snprintf(b, 300, "echo from cangkang | %s copy | %s copy", me, me); OK(system(b) == 0);
     return number == 7 ? 0 : 99;
 }
 static int run(int n, char **a, char **e) {
-    if (n > 2 && !strcmp(a[1], "induk")) return parent(a[0], a[2], e);
-    if (n > 1 && !strcmp(a[1], "salin")) { char *b = malloc(70000); long k, all = 0; while ((k = read(0, b, 70000)) > 0) { for (long i = 0; i < k; i++) b[i] ^= 1; for (long o = 0; o < k;) o += write(1, b + o, k - o); all += k; } free(b); char s[40]; write(2, s, snprintf(s, 40, "%ld", all)); return 0; }
-    if (n > 1 && !strcmp(a[1], "jatuh")) abort();
-    if (n > 1 && !strcmp(a[1], "tidur")) { write(1, "x", 1); for (;;) usleep(100000); }
+    if (n > 2 && !strcmp(a[1], "parent")) return parent(a[0], a[2], e);
+    if (n > 1 && !strcmp(a[1], "copy")) { char *b = malloc(70000); long k, all = 0; while ((k = read(0, b, 70000)) > 0) { for (long i = 0; i < k; i++) b[i] ^= 1; for (long o = 0; o < k;) o += write(1, b + o, k - o); all += k; } free(b); char s[40]; write(2, s, snprintf(s, 40, "%ld", all)); return 0; }
+    if (n > 1 && !strcmp(a[1], "fall")) abort();
+    if (n > 1 && !strcmp(a[1], "sleep")) { write(1, "x", 1); for (;;) usleep(100000); }
     // nothing is held back in it, a timer that is read wakes it up, and it can start itself
     if (n > 1 && !strcmp(a[1], "lagi")) {
         signal(10, bell); raise(10); if (rang != 10) return 1;
@@ -44,7 +44,7 @@ static int run(int n, char **a, char **e) {
     // much on the error output, whoever reads that
     if (n > 1 && !strcmp(a[1], "ribut")) { char b[1000]; for (int i = 0; i < 1000; i++) b[i] = 'e'; for (int i = 0; i < 400; i++) write(2, b, 1000); write(1, "sudah", 5); return 7; }
     long t[2]; void *r[2]; for (long i = 0; i < 2; i++) pthread_create(t + i, 0, half, (void *)i); for (int i = 0; i < 2; i++) pthread_join(t[i], r + i);
-    char d[200]; printf("%d", n); for (int i = 1; i < n; i++) printf("[%s]", a[i]); printf(" %s %s %ld\n", getcwd(d, 200), getenv("NAMA"), (long)r[0] - (long)r[1]);
+    char d[200]; printf("%d", n); for (int i = 1; i < n; i++) printf("[%s]", a[i]); printf(" %s %s %ld\n", getcwd(d, 200), getenv("NAME"), (long)r[0] - (long)r[1]);
     return 42;
 }
 __attribute__((naked)) void _start(void) { __asm__("mov x0, sp\n b begin"); }

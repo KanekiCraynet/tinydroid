@@ -53,10 +53,10 @@ public final class Boot {
         if (Bundles.named(file)) { Bundles.wanted = file; file = "/system/app/home.apk"; intent = ""; }
         String why = Apps.arrive(file);
         if (why != null) { Sys.host("toast 6000 " + why); file = "/system/app/home.apk"; intent = ""; }
-        Setelan.start();
+        Prefs.start();
         String gone = open();
         if (gone != null) { Sys.host("toast 9000 " + gone); intent = ""; }
-        Setelan.begin();
+        Prefs.begin();
         Am.get();
         Wm.get().bars();
         java.lang.reflect.Constructor<ActivityThread> k = ActivityThread.class.getDeclaredConstructor();

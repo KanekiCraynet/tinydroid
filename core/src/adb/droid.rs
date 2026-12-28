@@ -157,15 +157,15 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
             let kb = crate::fw::web::memory(cx.vm());
             say(format!("Web pages: {}{}\n", match now.as_str() { "always" => "always, also those that nobody sees", "off" => "off", _ => "automatic, only those that can be seen" }, if kb == 0 { ". No browser runs".into() } else { format!(". A browser runs, {} MB", kb >> 10) })).await
         }
-        "inti" => {
+        "cores" => {
             let v = match arg(1) { "" => "", "auto" | "on" => "auto", "1" | "off" => "1", _ => return Some(err(format!("usage: {name} [auto|1]\n")).await) };
             if !v.is_empty() { cx.m().cores(v); cx.sleep(200_000_000).await; }
             let one = cx.system(|vm| vm.ext.files.slurp("/data/system/prefs")).is_some_and(|s| String::from_utf8_lossy(&s).lines().any(|l| l == "cores=1"));
             let so = crate::hands::report(cx.vm()).map_or(String::new(), |s| format!("In this app: {s}\n"));
             say(format!("Processor cores for apps: {}\n{so}{}", if one { "one" } else { "automatic, up to four while there is much to compute" }, if v.is_empty() { "" } else { "The new choice is for the next app that opens\n" })).await
         }
-        "putar" => { let v = arg(1); if !matches!(v, "" | "0" | "1" | "2" | "3") { return Some(err(format!("usage: {name} [0|1|2|3]\n")).await); } cx.m().turn(v); 0 }
-        "laju" => {
+        "turn" => { let v = arg(1); if !matches!(v, "" | "0" | "1" | "2" | "3") { return Some(err(format!("usage: {name} [0|1|2|3]\n")).await); } cx.m().turn(v); 0 }
+        "rate" => {
             // how even: the times between pictures
             let s = arg(1).parse::<f64>().unwrap_or(5.).clamp(0.5, 600.);
             cx.vm().ext.fw.pulse.seen = Some(vec![]);
@@ -177,9 +177,9 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
             say(format!("{} frames in {s} seconds, {:.1} per second. Time between them: median {:.1} ms, 95% below {:.1} ms, longest {:.1} ms\n", v.len(), v.len() as f64 / s, q(0.5), q(0.95), g.last().copied().unwrap_or(0.))).await
         }
         HELP => {
-            let l = [("fps", "[30|60|90|120|dynamic]", "frames per second; without a number: what is chosen now"), ("laju", "[SECONDS]", "count the frames that are shown, and how even the time between them is"), ("game", "[on|off|auto]", "game mode: smooth, and RAM has no limit"),
-                ("gl", "[auto|gpu|cpu]", "what draws OpenGL: the graphics card or the processor"), ("inti", "[auto|1]", "how many processor cores apps may use"), ("web", "[auto|always|off]", "when web pages may start the browser of this computer"),
-                ("putar", "[0|1|2|3]", "turn the screen, if the app wants that"), ("dumpsys", "meminfo", "what RAM is used for"), ("dumpsys", "diskstats", "how much was written to the disk since Tinydroid was opened"), ("top", "-n 1", "the threads that work most")];
+            let l = [("fps", "[30|60|90|120|dynamic]", "frames per second; without a number: what is chosen now"), ("rate", "[SECONDS]", "count the frames that are shown, and how even the time between them is"), ("game", "[on|off|auto]", "game mode: smooth, and RAM has no limit"),
+                ("gl", "[auto|gpu|cpu]", "what draws OpenGL: the graphics card or the processor"), ("cores", "[auto|1]", "how many processor cores apps may use"), ("web", "[auto|always|off]", "when web pages may start the browser of this computer"),
+                ("turn", "[0|1|2|3]", "turn the screen, if the app wants that"), ("dumpsys", "meminfo", "what RAM is used for"), ("dumpsys", "diskstats", "how much was written to the disk since Tinydroid was opened"), ("top", "-n 1", "the threads that work most")];
             let l: String = l.iter().map(|(c, a, t)| format!("  {:<28} {t}\n", format!("{c} {a}"))).collect();
             say(format!("This is Android's shell, the same as adb shell. What Tinydroid adds:\n{l}Others: pm list packages, am start -n PACKAGE/.ACTIVITY, input tap X Y, screencap -p /sdcard/a.png, logcat -d, ls /sdcard\n")).await
         }

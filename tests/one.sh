@@ -116,7 +116,7 @@ END
 
 t_wine() {
   [ -f "$EXE" ] && [ -d "$WSYS/system" ] && command -v "$WINE" > /dev/null || { echo "no Windows program, no image for it or no Wine here: not tried under Wine"; return; }
-  export DISPLAY=${DISPLAY:-:77} TINYDROID_GL=cpu ADB=${ADB:-$ALAT/platform-tools/adb}; [ -x "$ADB" ] || ADB=$(command -v adb)
+  export DISPLAY=${DISPLAY:-:77} TINYDROID_GL=cpu ADB=${ADB:-$TOOLS/platform-tools/adb}; [ -x "$ADB" ] || ADB=$(command -v adb)
   local a e how p=$((20000 + RANDOM % 9000)) n r l c=${CHANGES:-12} EXE=$(realpath "$EXE") i=$T/more.apk; e="$T/something else.exe"; cp "$EXE" "$e"; cp $H $i
   # which program, which folder, which arguments: its code. Without --serve it has a window
   w() { local e=$1 d=$2; shift 2; EXE=$e T=${S:-100} bash tools/dev/win.sh $T/$d "$@"; }
@@ -149,7 +149,7 @@ t_wine() {
   adb kill-server; pkill -9 -f "Z:$T/w( |\$)"; wait $a 2> /dev/null; cp $T/w/tinydroid.log $O/w-device.log
   byte 9 > $O/byte.log & till 5 "grep -qx 'got it' $O/byte.log"; w "$EXE" x5 --serve 0 > $O/x5.log 2>&1; r=$?; ok "Wine: who has that lock keeps others away" "[ $r = 3 ] && [ ! -e $T/x5 ]" $O/x5.log; wait $!
   # an app that breaks: the next process has the claim from one that could not say anything any more
-  w "$EXE" v --no-adb --open /data/app/hello.apk --prop debug.jatuh=alamat,3 > $O/v.log 2>&1 & a=$!
+  w "$EXE" v --no-adb --open /data/app/hello.apk --prop debug.fall=address,3 > $O/v.log 2>&1 & a=$!
   ok "Wine: one that was killed makes room" "till 30 '[ \"\$(starts v)\" = 1 ]'" $O/v.log
   touch $T/try; : > $T/codes; S=20 others 2 w "$EXE" y --serve 0; ok "Wine: an app that breaks is there again" "till 40 '[ \"\$(starts v hello.apk)\" = 2 ]'" $T/v/tinydroid.log; sleep 3; rm $T/try
   wait $(jobs -p | grep -v "^$a$"); ok "Wine: and nobody got in between ($(sort $T/codes | uniq -c | tr -s ' \n' ' '))" "only3 2"; cp $T/v/tinydroid.log $O/v-device.log

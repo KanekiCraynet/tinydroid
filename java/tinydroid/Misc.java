@@ -48,7 +48,7 @@ public final class Misc {
             i.type = android.view.Display.TYPE_INTERNAL; i.name = "Tinydroid"; i.uniqueId = "local:0"; i.address = DisplayAddress.fromPhysicalDisplayId(0);
             i.flags = android.view.Display.FLAG_SECURE | android.view.Display.FLAG_SUPPORTS_PROTECTED_BUFFERS;
             i.rotation = d[4]; i.state = android.view.Display.STATE_ON;
-            i.supportedModes = new android.view.Display.Mode[] { new android.view.Display.Mode(1, d[d[4] & 1], d[1 - (d[4] & 1)], Setelan.hz()) };
+            i.supportedModes = new android.view.Display.Mode[] { new android.view.Display.Mode(1, d[d[4] & 1], d[1 - (d[4] & 1)], Prefs.hz()) };
             i.appVsyncOffsetNanos = 1000000; i.presentationDeadlineNanos = 1000000000 / d[3];
             return i;
         }
@@ -293,8 +293,8 @@ public final class Misc {
         public int getProperty(int id, BatteryProperty p) { p.setLong(id == BatteryManager.BATTERY_PROPERTY_CAPACITY ? 80 : id == BatteryManager.BATTERY_PROPERTY_STATUS ? BatteryManager.BATTERY_STATUS_DISCHARGING : 0); return 0; }
     }
     public abstract static class Idle extends IDeviceIdleController.Stub {
-        public boolean isPowerSaveWhitelistApp(String p) { return Setelan.stays(p); }
-        public boolean isPowerSaveWhitelistExceptIdleApp(String p) { return Setelan.stays(p); }
+        public boolean isPowerSaveWhitelistApp(String p) { return Prefs.stays(p); }
+        public boolean isPowerSaveWhitelistExceptIdleApp(String p) { return Prefs.stays(p); }
     }
     /** Alarms are delayed messages: there is no other process to wake. */
     public abstract static class Alarm extends IAlarmManager.Stub {

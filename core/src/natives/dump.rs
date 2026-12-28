@@ -54,7 +54,7 @@ pub fn register(n: &mut Nats) {
         let l = of(vm, &w, a.z(1));
         let (one, two) = (vm.boot("[Ljava/lang/Object;"), vm.boot("[[Ljava/lang/Object;"));
         let r = vm.heap.new_arr(two, l.len() as u32);
-        for (i, x) in l.iter().enumerate() { let q = vm.heap.new_arr(one, x.len() as u32); for (k, o) in x.iter().enumerate() { vm.heap.aset(q, k as u32, *o); } vm.heap.aset(r, i as u32, q); }
+        for (i, x) in l.iter().enumerate() { let q = vm.heap.new_arr(one, x.len() as u32); for (k, o) in x.iter().enumerate() { vm.heap.asset(q, k as u32, *o); } vm.heap.asset(r, i as u32, q); }
         Ok(r as u64)
     });
     n.n("dumpHprofData(Ljava/lang/String;I)V", |vm, a| {

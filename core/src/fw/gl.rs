@@ -80,7 +80,7 @@ pub fn context(vm: &mut Vm) -> Option<&'static mut Context> {
 }
 /// A window has another size now: whoever draws there finds out with the next call.
 pub fn resized(vm: &mut Vm) { egl(vm).hot = None; }
-/// Who draws, if somebody has set that: the line gl=gpu, gl=cpu or gl=auto (see tinydroid.Setelan). And do the pictures of the graphics card go into the window by themselves? straight=0: no
+/// Who draws, if somebody has set that: the line gl=gpu, gl=cpu or gl=auto (see tinydroid.Prefs). And do the pictures of the graphics card go into the window by themselves? straight=0: no
 fn chosen(vm: &mut Vm) { let b = vm.ext.files.slurp("/data/system/prefs").unwrap_or_default(); for l in String::from_utf8_lossy(&b).lines() { if let Some(v) = l.strip_prefix("gl=") { host::setting(v.trim()); } if let Some(v) = l.strip_prefix("straight=") { host::alone(v.trim() != "0"); } } }
 pub fn create_context(vm: &mut Vm, share: u64, ver: i32) -> u64 {
     if !matches!(ver, 1..=3) { return fail(vm, BAD_CONFIG); }
@@ -219,7 +219,7 @@ fn big(vm: &mut Vm, w: &SurfRc) {
     if l == 0 { return; }
     let r = vm.str_new("");
     let g = vm.global(r);
-    vm.ext.fw.loopers[l as usize].cbs.push_back(super::os::Cb::Call(g, "Ltinydroid/Setelan;", "look(Ljava/lang/String;)V", vec![]));
+    vm.ext.fw.loopers[l as usize].cbs.push_back(super::os::Cb::Call(g, "Ltinydroid/Prefs;", "look(Ljava/lang/String;)V", vec![]));
     super::os::wake_looper(vm, l);
 }
 /// A frame that shows a picture of a video and nothing else is that picture: the compositor puts videos on the screen for much less.

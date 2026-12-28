@@ -65,7 +65,7 @@ fn stack_elements(vm: &mut Vm, fr: &[(MethodId, u32)]) -> Ref {
             line = d.line_for(x.code, pc);
         }
         vm.heap.w32(e, ol, line as u32);
-        vm.heap.aset(arr, i as u32, e);
+        vm.heap.asset(arr, i as u32, e);
     }
     arr
 }
@@ -210,7 +210,7 @@ fn arraycopy(vm: &mut Vm, a: A) -> NRes {
             for i in 0..n as u32 {
                 let v = vm.heap.aget(s, sp as u32 + i);
                 if v != 0 { let vc = vm.heap.class_of(v); if !vm.instance_of(vc, e) { return err("Ljava/lang/ArrayStoreException;", format!("source[{}] of type {} cannot be stored in destination array", i, vm.cls(vc).name())); } }
-                vm.heap.aset(d, dp as u32 + i, v);
+                vm.heap.asset(d, dp as u32 + i, v);
             }
             return Ok(0);
         }
@@ -593,7 +593,7 @@ pub fn register(n: &mut Nats) {
         let f = vm.frames(t);
         let e = stack_elements(vm, &f);
         let n = vm.heap.len(e).min(vm.heap.len(a.r(1)));
-        for i in 0..n { let v = vm.heap.aget(e, i); vm.heap.aset(a.r(1), i, v); }
+        for i in 0..n { let v = vm.heap.aget(e, i); vm.heap.asset(a.r(1), i, v); }
         Ok(n as u64)
     });
 

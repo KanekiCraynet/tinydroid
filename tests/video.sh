@@ -1,7 +1,7 @@
 #!/bin/bash
-# video.sh [kind...]: feeds with videos (tests/video): kartu (a list of cards), halaman (pages as high as the screen), surface (pages in SurfaceViews), simple (pages with
-# MediaPlayer), diam (one 720p clip, nobody touches anything), tenang (the same with MediaPlayer), gulir (the list, always in motion), beban (the same with a photo between two videos and 80 MB of Java objects, half of them never needed again), cepat (300 pages one after the other, so that decoders end in the middle of their work), pulang (something
-# else in front and back, then to the home screen and opened again). For each: what the app saw and heard, the work for each picture, memory. From outside: BIN, SYS, O (logs, pictures), Z (size), DPI, ARGS, KLIP (the first letters of the clips; ijkl are H.265)
+# video.sh [kind...]: feeds with videos (tests/video): card (a list of cards), page (pages as high as the screen), surface (pages in SurfaceViews), simple (pages with
+# MediaPlayer), hush (one 720p clip, nobody touches anything), calm (the same with MediaPlayer), scroll (the list, always in motion), load (the same with a photo between two videos and 80 MB of Java objects, half of them never needed again), fast (300 pages one after the other, so that decoders end in the middle of their work), gohome (something
+# else in front and back, then to the home screen and opened again). For each: what the app saw and heard, the work for each picture, memory. From outside: BIN, SYS, O (logs, pictures), Z (size), DPI, ARGS, CLIP (the first letters of the clips; ijkl are H.265)
 cd "$(dirname "$0")/.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/video}; W=target/video.src; mkdir -p $O; A=target/video.apk
 # clip <name> <profile> <kbit> <channels> <more> <what else>: H.264, or H.265 if there is no profile; name-width-height-fps-ms. Its pictures have their number in the first line, and a blue corner
 coded() { [ $1 = hevc ] && echo "-c:v libx265 -tag:v hvc1 -preset fast -x265-params log-level=none:pools=2:info=0" || echo "-c:v libx264 -threads 2 -preset fast -profile:v $1"; }
@@ -26,19 +26,19 @@ if [ ! -f $A ] || [ -n "$(find tests/video tests/video.sh -newer $A -type f)" ];
   ls $W/assets/*.mp4 | wc -l | grep -qx 12 || { echo "clips are missing"; exit 1; }
   bash tests/apk.sh $W $A > $O/apk.log 2>&1 && [ -f $A ] || { cat $O/apk.log; exit 1; }
 fi
-IFS=x read -r w h <<< "${Z:=540x960}"; up="swipe $((w / 2)) $((h * 3 / 4)) $((w / 2)) $((h / 4)) 160"; bad=0; all=(kartu halaman surface simple diam tenang gulir beban cepat pulang)
+IFS=x read -r w h <<< "${Z:=540x960}"; up="swipe $((w / 2)) $((h * 3 / 4)) $((w / 2)) $((h / 4)) 160"; bad=0; all=(card page surface simple hush calm scroll load fast gohome)
 one() {
-  local n=$1 how=exo view=1 load=0 s="wait 2000; jank on; " i D k=$KLIP; D=$(mktemp -d)
+  local n=$1 how=exo view=1 load=0 s="wait 2000; jank on; " i D k=$CLIP; D=$(mktemp -d)
   case $n in
-    kartu) view=0; for i in {1..14}; do s+="$up; wait 1200; $up; $up; wait 2200; "; done;;
-    halaman|surface|simple) [ $n = halaman ] || how=$n; for i in {1..16}; do s+="$up; wait 3300; "; done;;
-    diam|tenang) [ $n = diam ] || how=simple; k=${KLIP:-c}; s+="wait 30000; ";;
-    cepat) for ((i = 1; i <= ${PAGES:-300} / 4; i++)); do s+="$up; wait 90; $up; wait 250; $up; wait 20; $up; wait 400; "; [ $((i % 25)) = 0 ] && s+="mem $((i * 4)); "; done;;
-    gulir|beban) view=0; [ $n = gulir ] || load=80; for i in {1..60}; do s+="swipe $((w / 2)) $((h * 3 / 4)) $((w / 2)) $((h / 3)) 250; wait 60; "; done;;
-    pulang) for i in 1 2 3 4; do s+="$up; wait 1500; key 82; wait 700; key 4; wait 1500; "; done; s+="mem back; "; for i in 1 2 3; do s+="key 3; wait 1200; tap $((w * 333 / 540)) $((w * 519 / 540)); wait 2500; $up; wait 300; "; done;;
+    card) view=0; for i in {1..14}; do s+="$up; wait 1200; $up; $up; wait 2200; "; done;;
+    page|surface|simple) [ $n = page ] || how=$n; for i in {1..16}; do s+="$up; wait 3300; "; done;;
+    hush|calm) [ $n = hush ] || how=simple; k=${CLIP:-c}; s+="wait 30000; ";;
+    fast) for ((i = 1; i <= ${PAGES:-300} / 4; i++)); do s+="$up; wait 90; $up; wait 250; $up; wait 20; $up; wait 400; "; [ $((i % 25)) = 0 ] && s+="mem $((i * 4)); "; done;;
+    scroll|load) view=0; [ $n = scroll ] || load=80; for i in {1..60}; do s+="swipe $((w / 2)) $((h * 3 / 4)) $((w / 2)) $((h / 3)) 250; wait 60; "; done;;
+    gohome) for i in 1 2 3 4; do s+="$up; wait 1500; key 82; wait 700; key 4; wait 1500; "; done; s+="mem back; "; for i in 1 2 3; do s+="key 3; wait 1200; tap $((w * 333 / 540)) $((w * 519 / 540)); wait 2500; $up; wait 300; "; done;;
     *) echo "$n: no such kind"; return 1;;
   esac
-  timeout ${T:-150} $BIN $A --sys $SYS --data $D --no-adb --log 4 --size $Z --dpi ${DPI:-240} $ARGS --open "/data/app/base.apk intent:#Intent;action=android.intent.action.MAIN;component=id.tinydroid.video/.Video;S.adegan=$view;S.cara=$how;S.klip=$k;S.beban=$load;end" \
+  timeout ${T:-150} $BIN $A --sys $SYS --data $D --no-adb --log 4 --size $Z --dpi ${DPI:-240} $ARGS --open "/data/app/base.apk intent:#Intent;action=android.intent.action.MAIN;component=id.tinydroid.video/.Video;S.scene=$view;S.cara=$how;S.clip=$k;S.load=$load;end" \
     --script "${s}jank off $n; shot $O/$n.png; mem end; rate 3000; $MORE key 3; wait 1500" > $O/$n.log 2>&1 < /dev/null & local t=$! p m most=; sleep .3; p=$(pgrep -P $t)
   # not VmHWM: whoever cleans up sets that back
   most=0; while m=$(grep -s VmRSS /proc/$p/status | tr -dc 0-9) && [ -n "$m" ]; do [ $m -gt $most ] && most=$m; sleep .1; done; wait $t || bad=1

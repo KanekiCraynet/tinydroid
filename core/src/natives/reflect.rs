@@ -82,7 +82,7 @@ pub fn signature(vm: &mut Vm, m: MethodId) -> Result<(Vec<ClassId>, ClassId), Tr
 }
 fn class_array(vm: &mut Vm, v: &[ClassId]) -> Ref {
     let r = vm.heap.new_arr(vm.k.class_arr, v.len() as u32);
-    for (i, &c) in v.iter().enumerate() { let m = vm.mirror(c); vm.heap.aset(r, i as u32, m); }
+    for (i, &c) in v.iter().enumerate() { let m = vm.mirror(c); vm.heap.asset(r, i as u32, m); }
     r
 }
 fn params_match(vm: &mut Vm, m: MethodId, arr: Ref) -> Result<bool, Trap> {
@@ -270,7 +270,7 @@ fn to_java(vm: &mut Vm, d: &'static Dex, v: &Val, ty: ClassId) -> Result<Ref, Tr
                     let v = vm.unbox_to(o, k.prim).unwrap_or(0);
                     let sh = ty_shift(k.prim);
                     vm.store(arr, 8 + ((i as u32) << sh), k.prim, v);
-                } else { vm.heap.aset(arr, i as u32, o); }
+                } else { vm.heap.asset(arr, i as u32, o); }
             }
             arr
         }
@@ -406,7 +406,7 @@ fn fill_iftable(vm: &mut Vm, a: A) -> NRes {
     let ifs = vm.interfaces(c);
     if ifs.is_empty() { return Ok(0); }
     let arr = vm.heap.new_arr(vm.k.object_arr, ifs.len() as u32 * 2);
-    for (i, &x) in ifs.iter().enumerate() { let m = vm.mirror(x); vm.heap.aset(arr, i as u32 * 2, m); }
+    for (i, &x) in ifs.iter().enumerate() { let m = vm.mirror(x); vm.heap.asset(arr, i as u32 * 2, m); }
     vm.heap.wref(r, o, arr);
     Ok(0)
 }
@@ -426,7 +426,7 @@ fn proxy_call(vm: &mut Vm, a: A) -> NRes {
         for (i, &t) in sh[1..].iter().enumerate() {
             let v = if t == b'J' || t == b'D' { s += 2; a.j(s - 2) as u64 } else { s += 1; a.u(s - 1) as u64 };
             let b = vm.box_val(t, v);
-            vm.heap.aset(args, i as u32, b);
+            vm.heap.asset(args, i as u32, b);
         }
     }
     let pc = vm.boot("Ljava/lang/reflect/Proxy;");
@@ -757,7 +757,7 @@ pub fn register(n: &mut Nats) {
             // the parts are not held by anybody yet: no collection in between
             if !vm.heap.fits(t, d[0] as u32) { return 0; }
             let r = vm.heap.new_arr(t, d[0] as u32);
-            if d.len() > 1 { let e = vm.cls(t).elem(); for i in 0..d[0] as u32 { let x = mk(vm, e, &d[1..]); if x == 0 { return 0; } vm.heap.aset(r, i, x); } }
+            if d.len() > 1 { let e = vm.cls(t).elem(); for i in 0..d[0] as u32 { let x = mk(vm, e, &d[1..]); if x == 0 { return 0; } vm.heap.asset(r, i, x); } }
             r
         }
         vm.make_room(t, dims[0] as u32)?;

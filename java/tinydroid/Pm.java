@@ -426,7 +426,7 @@ public abstract class Pm extends IPackageManager.Stub {
     }
     /** Nothing on this device ever loses a permission because it was not used. */
     public boolean isAutoRevokeWhitelisted(String p) { return true; }
-    static final String WEB = "tinydroid.Peramban", PAGE = "tinydroid.Setelan";
+    static final String WEB = "tinydroid.Browser", PAGE = "tinydroid.Prefs";
     /** Names of addresses that this app has for itself, each with a space in front: a page in the browser comes back to it with them. */
     String names() {
         StringBuilder s = new StringBuilder();

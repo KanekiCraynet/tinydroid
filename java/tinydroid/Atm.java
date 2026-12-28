@@ -545,7 +545,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     /** Things a phone always has an app for. */
     private boolean system(Intent i) {
         String a = String.valueOf(i.getAction()), s = String.valueOf(i.getScheme());
-        if (Intent.ACTION_VIEW.equals(a) && (s.equals("http") || s.equals("https"))) { String b = Pm.get().names(); if (!b.isEmpty()) Sys.host("kembali " + Boot.file + b); Sys.host("url " + i.getDataString()); return true; }
+        if (Intent.ACTION_VIEW.equals(a) && (s.equals("http") || s.equals("https"))) { String b = Pm.get().names(); if (!b.isEmpty()) Sys.host("back " + Boot.file + b); Sys.host("url " + i.getDataString()); return true; }
         String t = null;
         if (a.startsWith("android.settings.") || Pm.settings(a) || a.equals("android.app.role.action.REQUEST_ROLE") || a.startsWith("android.app.action.")) t = tr("Tinydroid has no settings page for this");
         else if (Intent.ACTION_CHOOSER.equals(a)) { t = tr("No apps can perform this action."); }

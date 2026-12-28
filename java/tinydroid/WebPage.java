@@ -49,7 +49,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private boolean alone() { return !dead && v.getParent() == null && !v.isAttachedToWindow() && (printing || want != null && c != null && (want.data != null || want.url.startsWith("file:"))); }
     private void look(boolean leaving) {
         boolean w = window(leaving);
-        boolean x = w && v.isShown() && big() || !dead && Setelan.web().equals("always") && (want != null || n != 0);
+        boolean x = w && v.isShown() && big() || !dead && Prefs.web().equals("always") && (want != null || n != 0);
         WebEngine.main.removeCallbacks(hidden);
         if (!x && alone()) { if (!seen && want != null) WebEngine.main.postDelayed(hidden, 300); return; }
         // one that is there but tiny only counts visits
@@ -432,7 +432,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         if (!loading) { stopped(); return; }
         loading = false; ours = false;
         String u = url;
-        fresh(() -> { progress(100); if (c != null) c.onPageFinished(v, u); if (!v.isShown() && !Setelan.web().equals("always")) WebEngine.main.postDelayed(gone, 10000); });
+        fresh(() -> { progress(100); if (c != null) c.onPageFinished(v, u); if (!v.isShown() && !Prefs.web().equals("always")) WebEngine.main.postDelayed(gone, 10000); });
     }
     /** It was loaded where nobody sees it, and nobody has shown it since. */
     private final Runnable gone = () -> { if (seen && !printing && !v.isShown() && want == null && progress == 100) see(false); };
@@ -801,7 +801,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void sorry(Canvas g, int w, int h) {
         Paint q = new Paint(1);
         float d = density(), x = w / 2f, y = h / 2f;
-        boolean off = Setelan.web().equals("off"), out = url != null && url.startsWith("http");
+        boolean off = Prefs.web().equals("off"), out = url != null && url.startsWith("http");
         q.setTextSize(14 * d); q.setColor(0xff5b6b8a); q.setTextAlign(Paint.Align.CENTER);
         g.drawText(off ? tr("Web pages are turned off in the settings") : tr("Web pages can't be shown here"), x, y - 34 * d, q);
         q.setTextSize(12 * d);

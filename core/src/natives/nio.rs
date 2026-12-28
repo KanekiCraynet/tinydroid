@@ -60,7 +60,7 @@ fn accept(vm: &mut Vm, server: Ref, new: Ref, who: Ref) -> NRes {
             let o = vm.heap.new_obj(c);
             let ip = inet(vm, None, &ip);
             let m = vm.method(c, "<init>", "(Ljava/net/InetAddress;I)V");
-            Err(Trap::call(m, &[o, ip, port as u32]).then(|vm, st, _| { vm.heap.aset(st[1], 0, st[0]); Ok(1) }, &[o, who], 3))
+            Err(Trap::call(m, &[o, ip, port as u32]).then(|vm, st, _| { vm.heap.asset(st[1], 0, st[0]); Ok(1) }, &[o, who], 3))
         }
         Ok(None) if vm.ext.files.get(fd).is_ok_and(|f| !f.borrow().patient()) => Ok(-2i32 as u32 as u64),
         Ok(None) => { let t = vm.t(); t.wake_at = u64::MAX; Err(Trap::Block(Wait::Io(fd, false))) }
