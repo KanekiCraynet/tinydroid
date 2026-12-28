@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""random.py OUT FIRST MANY [METHODS]: random Java programs, OUT/a<seed>/Main.java and OUT/Main.java, which calls them all. Whatever runs them has to
+"""random-programs.py OUT FIRST MANY [METHODS]: random Java programs, OUT/a<seed>/Main.java and OUT/Main.java, which calls them all. Whatever runs them has to
 print the same, whether it interprets or translates.
 
 Loops always end, but everything else may happen: exceptions out of any expression, objects of several classes behind one variable, classes
@@ -261,7 +261,7 @@ def late(n):
 def program(seed, count):
     R.seed(seed)
     ms = [M(n).make() for n in range(count)]
-    return f"""// made by tests/random.py: seed {seed}, {count} methods
+    return f"""// made by tests/random-programs.py: seed {seed}, {count} methods
 package a{seed};
 import java.util.*;
 import java.util.concurrent.atomic.*;
