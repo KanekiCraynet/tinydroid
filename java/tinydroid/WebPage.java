@@ -57,7 +57,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         see(x);
     }
     private void see(boolean x) {
-        if (x && url != null && oauth(url)) hand(url, false);
+        if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
         if (x && n == 0 && (want != null || url != null) && !broken) begin();
         if (x == seen) return;
         seen = x;
@@ -483,7 +483,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         // somebody goes back to what was given as text
         Load g = main && !red && !m.equals("POST") ? given.get(u) : null;
         if (g != null && !oauth(u) && (ours || q.optBoolean("isSameSite"))) { serve(id, 200, "OK", g.type, null, g.data.getBytes()); return; } // oauth placeholder is served via mine above; a later navigation to it hands outside
-        if (main && oauth(u)) { fail(id, "Aborted"); hand(u, true); return; }
+        if (main && oauth(u)) { fail(id, "Aborted"); hand(u, user(q)); return; } // only a deliberate click (Sec-Fetch-User) retries; an automatic navigation or placeholder reload stays on the placeholder
         if (u.startsWith("file:")) { file(id, u); return; }
         if (every && !(main && w == null && !ours)) { through(id, u, m, main, red, q, w); return; }
         if (main && !m.equals("POST") && (!ours || red)) {
@@ -492,6 +492,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         }
         send(id, q, w);
     }
+    /** Did the user click to get here? Chromium says so with Sec-Fetch-User: ?1. */
+    private static boolean user(JSONObject q) { for (Map.Entry<String, String> e : heads(q).entrySet()) if (e.getKey().equalsIgnoreCase("Sec-Fetch-User")) return "?1".equals(e.getValue()); return false; }
     private static boolean same(String a, String b) { return b != null && (a.equals(b + "/") || Uri.parse(a).normalizeScheme().equals(Uri.parse(b).normalizeScheme())); }
     /** Let it go, with what the app has given along. */
     private void send(String id, JSONObject q, Load w) {
