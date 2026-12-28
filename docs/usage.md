@@ -86,7 +86,7 @@ There is no debugger (JDWP) yet: "Run" in Android Studio works, "Debug" does not
 
 The port is open to this computer only, and it does not ask for a key. The shell is that of a phone from the shop: it has no root and sees no data of apps that are not debuggable.
 
-`tinydroid --console` opens the same shell without adb. `bantuan` lists what Tinydroid adds to it.
+`tinydroid --console` opens the same shell without adb. `help` lists what Tinydroid adds to it.
 
 ## Options
 
@@ -130,7 +130,7 @@ Set it in Settings, with the FPS button of the window, or through adb:
 
     adb shell settings put system peak_refresh_rate 120
 
-In the console, `fps 120` sets it, and `laju 5` counts for five seconds how many frames were shown and how evenly they came.
+In the console, `fps 120` sets it, and `rate 5` counts for five seconds how many frames were shown and how evenly they came.
 
 If an app is too heavy for the chosen rate, it gets an even fraction of it, for example 60 instead of 120. Games do not: each of their frames is shown as soon as it is there.
 
@@ -202,7 +202,7 @@ These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUT
 
 The log is `storage\tinydroid.log` on Windows; on Linux it is printed. It can contain names of apps and addresses of web pages, so read it before you pass it on.
 
-On Windows, `Periksa.cmd` (or `--check`) tries all parts of Tinydroid on this computer in about two minutes, with a data folder that is deleted afterwards. The result is in `storage\check.txt` and contains no personal data.
+On Windows, `Check.cmd` (or `--check`) tries all parts of Tinydroid on this computer in about two minutes, with a data folder that is deleted afterwards. The result is in `storage\check.txt` and contains no personal data.
 
 If an app stops by itself, try it once with `--no-jit` and once with `--no-pack`. If one of the two helps, please say so in the report.
 
@@ -228,7 +228,7 @@ The emulator ran on Linux with KVM and without a window, as a Pixel with 1.5 GB.
 
 An app that is being used takes more than one that waits: compare 25 MB from the first table with 6 MB from the second. Native code, photos and videos are what makes the difference.
 
-To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tools/limit.sh`, which sets a hard limit that also counts the pages of files.
+To measure yourself, build Tinydroid and run `python3 tests/memory.py`, or `tools/limit.sh`, which sets a hard limit that also counts the pages of files.
 
 ## Limitations
 

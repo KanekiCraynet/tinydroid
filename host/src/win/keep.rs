@@ -1,7 +1,7 @@
 //! Files of caches stay in the memory of the system. Whatever a program hands to Windows with WriteFile is on the disk within seconds, also if the file
 //! is marked as temporary, stays open or has lost its name. Pages that are changed by way of a view of the file are left alone as long as the view is
 //! there and somebody looks at them now and then; after a hundred seconds without a look the system takes them away and writes them. (Measured on
-//! Windows 11 24H2 with tests/windows/ssd.c and lama.c: of 48 MB 50 arrive on the disk in the one way, 0.3 within five minutes in the other.)
+//! Windows 11 24H2 with tests/windows/ssd.c and old.c: of 48 MB 50 arrive on the disk in the one way, 0.3 within five minutes in the other.)
 //!
 //! So such files are written by way of views, which stay until the file goes. The system counts that as memory of files, not as ours.
 use super::api::*;

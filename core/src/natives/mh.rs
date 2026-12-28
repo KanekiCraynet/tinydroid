@@ -46,7 +46,7 @@ fn sig(vm: &Vm, t: Ref) -> Sig { let l = part(vm, t, "ptypes"); Sig { ps: (0..vm
 fn method_type(vm: &mut Vm, s: &Sig) -> Ref {
     let (c, a) = (vm.boot("Ljava/lang/invoke/MethodType;"), vm.boot("[Ljava/lang/Class;"));
     let l = vm.heap.new_arr(a, s.ps.len() as u32);
-    for (i, p) in s.ps.iter().enumerate() { let m = vm.mirror(*p); vm.heap.aset(l, i as u32, m); }
+    for (i, p) in s.ps.iter().enumerate() { let m = vm.mirror(*p); vm.heap.asset(l, i as u32, m); }
     let r = vm.mirror(s.ret);
     let t = vm.heap.new_obj(c);
     put(vm, t, "ptypes", l);
@@ -87,7 +87,7 @@ fn frame(vm: &mut Vm, callee: &Sig, args: &[u64], types: [Ref; 2]) -> Ref {
     let (refs, bytes) = (vm.heap.new_arr(o, nr), vm.heap.new_arr(b, nb));
     let (mut r, mut at) = (0, 8);
     for (p, v) in callee.ps.iter().zip(args) {
-        if letter(vm, *p) == b'L' { vm.heap.aset(refs, r, *v as Ref); r += 1; } else if wide(vm, *p) { vm.heap.w64(bytes, at, *v); at += 8; } else { vm.heap.w32(bytes, at, *v as u32); at += 4; }
+        if letter(vm, *p) == b'L' { vm.heap.asset(refs, r, *v as Ref); r += 1; } else if wide(vm, *p) { vm.heap.w64(bytes, at, *v); at += 8; } else { vm.heap.w32(bytes, at, *v as u32); at += 4; }
     }
     let f = vm.heap.new_obj(c);
     for (n, v) in [("callsiteType", types[0]), ("type", types[1]), ("references", refs), ("stackFrame", bytes)] { put(vm, f, n, v); }
@@ -104,7 +104,7 @@ fn frame_ret(vm: &Vm, f: Ref, set: Option<u64>) -> (u64, ClassId) {
     let v = match (letter(vm, c), set) {
         (b'V', _) => 0,
         (b'L', None) => vm.heap.aget(refs, vm.heap.len(refs) - 1) as u64,
-        (b'L', Some(v)) => { vm.heap.aset(refs, vm.heap.len(refs) - 1, v as Ref); v }
+        (b'L', Some(v)) => { vm.heap.asset(refs, vm.heap.len(refs) - 1, v as Ref); v }
         (_, None) => if wide(vm, c) { vm.heap.r64(bytes, end(8)) } else { vm.heap.r32(bytes, end(4)) as u64 },
         (_, Some(v)) => { if wide(vm, c) { vm.heap.w64(bytes, end(8), v) } else { vm.heap.w32(bytes, end(4), v as u32) } v }
     };
@@ -269,7 +269,7 @@ fn access(vm: &mut Vm, t: &mut Thread, h: Ref, mode: usize, ps: &[ClassId], args
     let put = |vm: &mut Vm, v: u64| match place {
         Place::Static(f) => vm.static_set(f, v),
         Place::In(o, off) => vm.store(o, off, ty, v),
-        Place::Item(o, i) => vm.heap.aset(o, i, v as Ref),
+        Place::Item(o, i) => vm.heap.asset(o, i, v as Ref),
         Place::At(p, same) => { let v = if same { v } else { turned(v) }; unsafe { match ty_size(ty) { 2 => (p as *mut u16).write_unaligned(v as u16), 4 => (p as *mut u32).write_unaligned(v as u32), _ => (p as *mut u64).write_unaligned(v) } } }
     };
     let old = match place {

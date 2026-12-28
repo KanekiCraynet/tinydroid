@@ -31,7 +31,7 @@ pub fn languages(shown: &[String], counts: &str) -> String {
     v.join(",")
 }
 impl Config {
-    /// The device follows the computer, except in what was chosen in its own settings (`java/tinydroid/Setelan.java`), whose lines are `set`.
+    /// The device follows the computer, except in what was chosen in its own settings (`java/tinydroid/Prefs.java`), whose lines are `set`.
     pub fn here(&mut self, languages: String, tz: String, hours: Option<bool>, set: &str) {
         let own = |k: &str| set.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.to_string());
         // each of them once, or Android does not take the list
@@ -55,7 +55,7 @@ impl Drop for Only { fn drop(&mut self) { THERE.store(false, std::sync::atomic::
 /// Decides when memory goes back to the system. Pages of files are dropped as soon as the device
 /// is quiet or over its budget: the next access brings back only what is really used.
 #[derive(Default)]
-struct Keeper { /* the most so far, for TINYDROID_PUNCAK */ #[cfg(feature = "trace")] high: u64, /* when what is packed may be made smaller again while something moves */ squeezed: u64, /* when the log hears next what the memory is made of, and how often it has */ note: u64, notes: u32, /* when the last step ended */ out: u64, /* when somebody last looked whether the app takes its inputs; it does (0), has not for `MUTE` (1), or twice that (2) */ heard: u64, mute: u8, /* times the device stood still, as far as the log has heard of them */ stalls: u32, /* when the first picture was there, or 0 */ shown: u64, /* since when the app has needed more than there is, when it was told, and the least that it has had since */ short: u64, told: u64, least: u64, /* pages of files after they were given back the last time */ files: u64, /* giving them back goes on with the next look: thoroughly, how many there were at its begin, and the time that it has taken */ going: Option<(bool, u64, u64)>, checked: u64, /* until when journals may wait for a pause */ owed: u64, /* the last full collection */ full: u64, quiet: u64, cold: u64, last: u64, deep: u64, cost: u64, mark: u64, budget: u64, alloc: u64, /* how long the device worked, and how long the hands went round, since they last had seen everything at rest */ work: u64, round: u64, /* how much of the work there had been when they set out */ since: u64, step: u64, /* time that packing may take now */ credit: i64, /* since when it has been far over the budget */ burst: u64, /* it was over the budget at the last look */ over: bool, pub count: u32, pub ns: u64, pub peak: u64 }
+struct Keeper { /* the most so far, for TINYDROID_PEAK */ #[cfg(feature = "trace")] high: u64, /* when what is packed may be made smaller again while something moves */ squeezed: u64, /* when the log hears next what the memory is made of, and how often it has */ note: u64, notes: u32, /* when the last step ended */ out: u64, /* when somebody last looked whether the app takes its inputs; it does (0), has not for `MUTE` (1), or twice that (2) */ heard: u64, mute: u8, /* times the device stood still, as far as the log has heard of them */ stalls: u32, /* when the first picture was there, or 0 */ shown: u64, /* since when the app has needed more than there is, when it was told, and the least that it has had since */ short: u64, told: u64, least: u64, /* pages of files after they were given back the last time */ files: u64, /* giving them back goes on with the next look: thoroughly, how many there were at its begin, and the time that it has taken */ going: Option<(bool, u64, u64)>, checked: u64, /* until when journals may wait for a pause */ owed: u64, /* the last full collection */ full: u64, quiet: u64, cold: u64, last: u64, deep: u64, cost: u64, mark: u64, budget: u64, alloc: u64, /* how long the device worked, and how long the hands went round, since they last had seen everything at rest */ work: u64, round: u64, /* how much of the work there had been when they set out */ since: u64, step: u64, /* time that packing may take now */ credit: i64, /* since when it has been far over the budget */ burst: u64, /* it was over the budget at the last look */ over: bool, pub count: u32, pub ns: u64, pub peak: u64 }
 const MS: u64 = 1_000_000;
 /// File pages (KiB) that may come back before an app over the budget loses them again.
 const SLACK: u64 = 3 << 10;
@@ -108,7 +108,7 @@ impl Keeper {
         self.peak = self.peak.max(rss);
         self.over = self.budget != 0 && rss > self.budget;
         #[cfg(feature = "trace")]
-        if rss > self.high + 2048 && std::env::var_os("TINYDROID_PUNCAK").is_some() { self.high = rss; let s = made_of(vm, rss, files, self.budget); vm.log(5, "puncak", &s); }
+        if rss > self.high + 2048 && std::env::var_os("TINYDROID_PEAK").is_some() { self.high = rss; let s = made_of(vm, rss, files, self.budget); vm.log(5, "peak", &s); }
         if self.note == 0 { self.note = now + 10_000 * MS; }
         if now > self.note && self.notes < 60 {
             (self.note, self.notes) = (now + if self.over { 30_000 } else { 180_000 } * MS, self.notes + 1);
@@ -132,7 +132,7 @@ impl Keeper {
         // What is still new is packed soon, too, and then the next small cycle would have to open all of it, just when something begins to move
         else if quiet > 250 * MS && vm.heap.pack == 0 && vm.heap.young_bytes > 128 << 10 && !cfg!(target_arch = "wasm32") { vm.gc(false); }
         if quiet > 300 * MS { crate::gfx::again::rest(); }
-        crate::a64::blok::sweep(now);
+        crate::a64::block::sweep(now);
         // What is not used gets packed: slowly long before memory is short, soon when there is hardly
         // room for the code that runs, at once in the moments that need everything together (another
         // video begins), and once everything rests.
@@ -452,7 +452,7 @@ impl Machine {
         if l == 0 { return; }
         let r = self.vm.str_new(&n.to_string());
         let g = self.vm.global(r);
-        self.vm.ext.fw.loopers[l as usize].cbs.push_back(crate::fw::os::Cb::Call(g, "Ltinydroid/Setelan;", "fps(Ljava/lang/String;)V", vec![]));
+        self.vm.ext.fw.loopers[l as usize].cbs.push_back(crate::fw::os::Cb::Call(g, "Ltinydroid/Prefs;", "fps(Ljava/lang/String;)V", vec![]));
         crate::fw::os::wake_looper(&mut self.vm, l);
     }
     /// Calls a static method with one string on the main thread, for tools.
@@ -463,13 +463,13 @@ impl Machine {
     /// one of them.
     pub fn turn(&mut self, how: &str) { self.tell("Ltinydroid/Wm;", "user(Ljava/lang/String;)V", how) }
     /// Who draws OpenGL from the next app on: "gpu", "cpu", or "auto" as it fits
-    pub fn gl(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "gl(Ljava/lang/String;)V", how) }
+    pub fn gl(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "gl(Ljava/lang/String;)V", how) }
     /// May native code use several processors, from the next app on: "auto", or "1" for one only
-    pub fn cores(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "many(Ljava/lang/String;)V", how) }
+    pub fn cores(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "many(Ljava/lang/String;)V", how) }
     /// When web pages may start the browser of this computer: "auto", "always" or "off"
-    pub fn web(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "web(Ljava/lang/String;)V", how) }
+    pub fn web(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "web(Ljava/lang/String;)V", how) }
     /// Mode for games: "on", "off", or "auto" as the app is
-    pub fn game(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "game(Ljava/lang/String;)V", how) }
+    pub fn game(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "game(Ljava/lang/String;)V", how) }
     /// Somebody has to see this part of the screen again.
     pub fn expose(&mut self, r: IRect) { let s = &mut self.vm.ext.fw.screen; s.damage = s.damage.union(&r.sect(&IRect::new(0, 0, s.w, s.h))); crate::fw::view::rt_schedule(&mut self.vm); }
     /// All pixels of the screen as 0xAABBGGRR. Asks for them the first time; they come with the next picture.

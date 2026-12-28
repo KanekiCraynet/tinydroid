@@ -238,7 +238,7 @@ pub fn register(n: &mut Nats) {
         for i in 0..vm.heap.len(rows) {
             let row = vm.heap.aget(rows, i);
             let id = vm.str_get(vm.heap.aget(row, 0));
-            for (k, s) in z.all(&id).into_iter().enumerate() { if let Some(s) = s { let s = vm.str_new(&s); vm.heap.aset(row, k as u32 + 1, s); } }
+            for (k, s) in z.all(&id).into_iter().enumerate() { if let Some(s) = s { let s = vm.str_new(&s); vm.heap.asset(row, k as u32 + 1, s); } }
         }
         Ok(0)
     });

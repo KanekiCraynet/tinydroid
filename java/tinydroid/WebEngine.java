@@ -31,7 +31,7 @@ final class WebEngine {
         if (folder != null) return folder;
         File d = new File(Pm.get().app.applicationInfo.dataDir, "app_webview");
         // older versions had other names in it
-        String[] n = "mesin engine kue cookies kirim send".split(" ");
+        String[] n = "mesin engine kue cookies send send".split(" ");
         for (int i = 0; i < n.length; i += 2) new File(d, n[i]).renameTo(new File(d, n[i + 1]));
         return folder = d;
     }
@@ -40,7 +40,7 @@ final class WebEngine {
     /** Somebody has chosen: "auto" for pages that can be seen, "always" for hidden ones, too, "off" for none */
     private static int there;
     /** Can there be pages at all? */
-    static boolean able() { if (Setelan.web().equals("off")) return false; if (there == 0) there = tell("there") ? 1 : 2; return there == 1; }
+    static boolean able() { if (Prefs.web().equals("off")) return false; if (there == 0) there = tell("there") ? 1 : 2; return there == 1; }
     /** It did not work: say so once and do without until the next app. */
     static void never() { there = 2; }
     private static final Runnable end = WebEngine::quit;

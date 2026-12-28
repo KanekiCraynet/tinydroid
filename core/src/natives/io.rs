@@ -614,7 +614,7 @@ pub fn register(n: &mut Nats) {
                     let k = vm.array_of(c);
                     let arr = vm.heap.new_arr(k, l.len() as u32);
                     vm.set_field(me, "inboundFileDescriptors", arr as u64);
-                    for (i, f) in l.into_iter().enumerate() { let n = vm.ext.files.add_fd(f); let o = new_fd(vm, n); let arr = vm.get_field(me, "inboundFileDescriptors") as Ref; vm.heap.aset(arr, i as u32, o); }
+                    for (i, f) in l.into_iter().enumerate() { let n = vm.ext.files.add_fd(f); let o = new_fd(vm, n); let arr = vm.get_field(me, "inboundFileDescriptors") as Ref; vm.heap.asset(arr, i as u32, o); }
                 }
                 Ok(k as u64)
             }

@@ -315,7 +315,7 @@ pub fn show(all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) {
 const BUTTONS: usize = 6;
 /// Where they begin, in hundredths of the width
 const PARTS: [i32; BUTTONS + 1] = [0, 13, 26, 41, 63, 81, 100];
-/// The rates to choose from (tinydroid.Setelan has the same ones)
+/// The rates to choose from (tinydroid.Prefs has the same ones)
 const RATES: [u32; 5] = [0, 30, 60, 90, 120];
 /// The middle of a button, in hundredths of the width (check.rs presses them)
 pub fn middle(i: i32) -> i32 { (PARTS[i as usize] + PARTS[i as usize + 1]) / 2 }

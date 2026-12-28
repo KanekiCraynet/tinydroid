@@ -25,7 +25,7 @@ pub type Job = Pin<Box<dyn Future<Output = ()>>>;
 pub const ROOT: u32 = 0;
 pub const SHELL: u32 = 2000;
 /// The command that says what Tinydroid adds to the shell
-pub const HELP: &str = "bantuan";
+pub const HELP: &str = "help";
 /// What the virtual machine keeps for us while ADB is on.
 #[derive(Default)]
 pub struct Side { pub log: log::Ring, pub said: Vec<(u32, i32, String, String)>, /* what apps have started */ pub jobs: Vec<exec::Proc> }

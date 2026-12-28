@@ -1,3 +1,4 @@
+// Modifications in this fork: Copyright (C) 2026 Dzakri Phalosa Nugroho, AGPL-3.0-only (see LICENSING.md). Upstream portions remain Apache-2.0, Copyright The Tinydroid Authors.
 // Parts follow Android (Apache-2.0), see NOTICE
 package tinydroid;
 
@@ -5,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.*;
+import android.content.res.*;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.ArrayMap;
@@ -102,6 +104,24 @@ public abstract class Pm extends IPackageManager.Stub {
         if (c == null) return;
         Signature[] s = new Signature[c.length - 1];
         for (int i = 0; i < s.length; i++) s[i] = new Signature(c[i + 1]);
+        // microG asks for FAKE_PACKAGE_SIGNATURE and names the certificate it
+        // stands in for in fake-signature meta-data; a ROM that allows it
+        // reports that certificate as the package signature.
+        try {
+            if (p.requestedPermissions != null && p.requestedPermissions.contains("android.permission.FAKE_PACKAGE_SIGNATURE") && p.mAppMetaData != null) {
+                Object v = p.mAppMetaData.get("fake-signature");
+                String hex = v instanceof String ? (String) v : null;
+                if (hex == null && v instanceof Integer && (Integer) v != 0) {
+                    AssetManager.Builder q0 = new AssetManager.Builder().addApkAssets(ApkAssets.loadFromPath("/system/framework/framework-res.apk", ApkAssets.PROPERTY_SYSTEM));
+                    for (String part : Bundles.parts(path)) q0.addApkAssets(ApkAssets.loadFromPath(part));
+                    try (AssetManager am = q0.build()) {
+                        android.util.DisplayMetrics dm = new android.util.DisplayMetrics(); dm.setToDefaults();
+                        hex = new Resources(am, dm, null).getString((Integer) v);
+                    }
+                }
+                if (hex != null && !hex.isEmpty()) s = new Signature[] { new Signature(hex) };
+            }
+        } catch (Throwable e) { android.util.Log.w("tinydroid", "fake-signature of " + p.packageName, e); }
         p.mSigningDetails = new PackageParser.SigningDetails(s, c[0][0], null, null);
     }
     /** Only a home screen gets to see what else is installed. */
@@ -128,6 +148,8 @@ public abstract class Pm extends IPackageManager.Stub {
     private boolean has(String lib) { for (String n : made()) if (n.equals(lib)) return true; return false; }
     /** Others see it if they are stores and the like, which ask for that, or so old that nobody had to ask. */
     boolean sees() { return app != null && (app.applicationInfo.targetSdkVersion < 30 || app.requestedPermissions.contains("android.permission.QUERY_ALL_PACKAGES") || home()); }
+    /** Play services and the Play Store are visible to every app on a phone, asked or not. */
+    boolean visible(String n) { return sees() || "com.google.android.gms".equals(n) || "com.android.vending".equals(n) || app != null && app.packageName.equals(n); }
     /** Something happened to this app. */
     void changed(String n) { if (app == null || !n.equals(app.packageName)) pkgs.remove(n); }
     /** Where the files of another app lie: on a phone none of these is missing, and apps that list what is installed make a File of each */
@@ -139,7 +161,7 @@ public abstract class Pm extends IPackageManager.Stub {
     }
     PackageParser.Package pkg(String n) {
         PackageParser.Package p = pkgs.get(n);
-        if (p == null && n != null && !"android".equals(n) && sees()) { Apps.App a = Apps.find(n); if (a != null) try { p = new PackageParser().parsePackage(new File(a.file), 0); sign(p, a.file); p.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0); if (p.applicationInfo.processName == null) p.applicationInfo.processName = n; p.applicationInfo.uid = UID + 1; p.applicationInfo.splitSourceDirs = p.applicationInfo.splitPublicSourceDirs = p.splitCodePaths; place(p.applicationInfo, p.baseCodePath); pkgs.put(n, p); } catch (Exception e) { return null; } }
+        if (p == null && n != null && !"android".equals(n) && visible(n)) { Apps.App a = Apps.find(n); if (a != null) try { p = new PackageParser().parsePackage(new File(a.file), 0); sign(p, a.file); p.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0); if (p.applicationInfo.processName == null) p.applicationInfo.processName = n; p.applicationInfo.uid = UID + 1; p.applicationInfo.splitSourceDirs = p.applicationInfo.splitPublicSourceDirs = p.splitCodePaths; place(p.applicationInfo, p.baseCodePath); pkgs.put(n, p); } catch (Exception e) { return null; } }
         if (p == null && "android".equals(n)) {
             try {
                 p = new PackageParser().parsePackage(new File("/system/framework/framework-res.apk"), 0);
@@ -266,10 +288,10 @@ public abstract class Pm extends IPackageManager.Stub {
     public boolean hasSigningCertificate(String n, byte[] cert, int type) { return signed(pkg(n), cert, type); }
     public boolean hasUidSigningCertificate(int uid, byte[] cert, int type) { String[] n = getPackagesForUid(uid); return n != null && signed(pkg(n[0]), cert, type); }
     /** Does the app that asks know this package? */
-    private boolean there(String n) { return "android".equals(n) || app != null && app.packageName.equals(n) || sees() && Apps.find(n) != null; }
+    private boolean there(String n) { return "android".equals(n) || app != null && app.packageName.equals(n) || visible(n) && Apps.find(n) != null; }
     public String getInstallerPackageName(String n) {
         // (stores ask about one app after the other, and to look for one takes a file for each that is installed: once is enough)
-        Apps.App a = sees() || app != null && app.packageName.equals(n) ? Apps.find(n) : null;
+        Apps.App a = visible(n) ? Apps.find(n) : null;
         if (a == null && !there(n)) throw new IllegalArgumentException("Unknown package: " + n);
         return a == null ? null : Apps.from(a);
     }
@@ -404,7 +426,7 @@ public abstract class Pm extends IPackageManager.Stub {
     }
     /** Nothing on this device ever loses a permission because it was not used. */
     public boolean isAutoRevokeWhitelisted(String p) { return true; }
-    static final String WEB = "tinydroid.Peramban", PAGE = "tinydroid.Setelan";
+    static final String WEB = "tinydroid.Browser", PAGE = "tinydroid.Prefs";
     /** Names of addresses that this app has for itself, each with a space in front: a page in the browser comes back to it with them. */
     String names() {
         StringBuilder s = new StringBuilder();

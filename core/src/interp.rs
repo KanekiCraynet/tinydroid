@@ -980,7 +980,7 @@ pub(crate) unsafe fn exec(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop
                         trap!(Trap::New("Ljava/lang/ArrayStoreException;", s))
                     }
                 }
-                vm.heap.aset(a, x, v);
+                vm.heap.asset(a, x, v);
                 pc = pc.add(2)
             }
             0x4e | 0x4f => { let (a, x) = arr!(false); vm.heap.w8(a, 8 + x, r!(aa!()) as u8); pc = pc.add(2) }

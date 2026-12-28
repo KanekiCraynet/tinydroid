@@ -102,7 +102,7 @@ public class Home extends Activity {
         seen = Apps.turn;
         for (Apps.App a : Apps.list()) if (!a.home && !a.main.isEmpty()) apps.add(a);
         // the file manager and the settings are parts of this app
-        for (String[] x : new String[][] { { "/berkas", "Berkas", tr("Files") }, { "/setelan", "Atur", tr("Settings") } }) {
+        for (String[] x : new String[][] { { "/file", "Files", tr("Files") }, { "/prefs", "Configure", tr("Settings") } }) {
             Apps.App f = new Apps.App();
             f.file = x[0]; f.pkg = getPackageName(); f.main = "id.tinydroid.home." + x[1]; f.label = x[2]; f.version = "";
             apps.add(f);
@@ -124,7 +124,7 @@ public class Home extends Activity {
         new Thread(() -> { for (String f : l) Apps.add(f); h.post(this::reload); }, "names").start();
     }
     void open(Apps.App a) { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(a.pkg, a.main)); }
-    static boolean own(Apps.App a) { return a.file.equals("/berkas") || a.file.equals("/setelan"); }
+    static boolean own(Apps.App a) { return a.file.equals("/file") || a.file.equals("/prefs"); }
     void menu(Apps.App a) {
         if (own(a)) { open(a); return; }
         final List<String> l = new ArrayList<>();
@@ -164,7 +164,7 @@ public class Home extends Activity {
                     n = a.label;
                     int r = a.ram();
                     if (r > 0) m = Math.round(r / 1024f) + " MB";
-                    if (own(a)) { if (a.file.equals("/berkas")) files(c); else knobs(c); c.drawText(n, cx, top + i56 + dp(17), t); continue; }
+                    if (own(a)) { if (a.file.equals("/file")) files(c); else knobs(c); c.drawText(n, cx, top + i56 + dp(17), t); continue; }
                     Bitmap b = icons.get(a.pkg);
                     if (b == null) { b = a.icon(); if (b != null) icons.put(a.pkg, b); }
                     p.setColor(0xff000000);

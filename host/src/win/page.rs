@@ -111,19 +111,19 @@ static GHOST: AtomicUsize = AtomicUsize::new(0);
 static TOP: AtomicUsize = AtomicUsize::new(0);
 /// Where that is, and how many pages of it can be packed: big blocks of the app
 pub fn ghosts() -> (usize, usize) { let l = GHOST.load(Ordering::Relaxed); (l, TOP.load(Ordering::Relaxed).saturating_sub(l) / PAGE) }
-/// The same for its other blocks (a64/blok.rs in the core)
+/// The same for its other blocks (a64/block.rs in the core)
 fn blocks() {
     const LEN: usize = 1 << 30;
     // on Windows it starts at 64 KiB anyway
     let lo = reserve(LEN);
     if lo == 0 { return; }
-    BLOK.store(lo, Ordering::Relaxed);
-    tinydroid_core::a64::blok::provide(tinydroid_core::a64::blok::Space { lo, len: LEN, open: |a, n| { if !commit(a, n) { return false; } BLOKS.fetch_max(a + n, Ordering::Relaxed); crate::cold::guest(a, n, 3, false, true); true }, empty: crate::cold::vacate, table: reserve, grow: commit });
+    BLOCK.store(lo, Ordering::Relaxed);
+    tinydroid_core::a64::block::provide(tinydroid_core::a64::block::Space { lo, len: LEN, open: |a, n| { if !commit(a, n) { return false; } BLOKS.fetch_max(a + n, Ordering::Relaxed); crate::cold::guest(a, n, 3, false, true); true }, empty: crate::cold::vacate, table: reserve, grow: commit });
 }
-static BLOK: AtomicUsize = AtomicUsize::new(0);
+static BLOCK: AtomicUsize = AtomicUsize::new(0);
 static BLOKS: AtomicUsize = AtomicUsize::new(0);
 /// Where they are, and how many pages of that place are in use
-pub fn bloks() -> (usize, usize) { let l = BLOK.load(Ordering::Relaxed); (l, BLOKS.load(Ordering::Relaxed).saturating_sub(l) / PAGE) }
+pub fn bloks() -> (usize, usize) { let l = BLOCK.load(Ordering::Relaxed); (l, BLOKS.load(Ordering::Relaxed).saturating_sub(l) / PAGE) }
 pub fn catch() {}
 /// Pages of the program's heap that hold nothing: gone until somebody writes to them.
 /// The packer hears about it first: it may be opening a page for somebody at this moment, and that would not be there any more.

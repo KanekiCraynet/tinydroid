@@ -20,7 +20,7 @@ pub fn claim(names: &[String], start: &[String]) -> Vec<String> {
 }
 pub fn release(_names: &[String]) {
     // (the second one is what an older version has left)
-    if let Some(d) = folder() { if [NAME, "tinydroid-tautan.desktop"].iter().filter(|n| std::fs::remove_file(format!("{d}/{n}")).is_ok()).count() > 0 { known(); } }
+    if let Some(d) = folder() { if [NAME, "tinydroid-link.desktop"].iter().filter(|n| std::fs::remove_file(format!("{d}/{n}")).is_ok()).count() > 0 { known(); } }
     if let Some((_, p)) = DOOR.lock().unwrap().take() { let _ = std::fs::remove_file(p); }
 }
 /// Where the next one knocks

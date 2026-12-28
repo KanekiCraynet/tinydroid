@@ -13,19 +13,19 @@ class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def say(s, b): s.send_response(200); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
     def cut(s): s.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0)); s.close_connection = True; socket.close(s.connection.detach()); return True # as when somebody pulls the plug
-    def do_GET(s): s.path == '/putus' and s.cut() or s.say(b'halo dari server' if s.path == '/hello' else str(n.server_address[1]).encode() if s.path == '/akhir' else CA if s.path == '/ca.pem' else s.connection.version().encode() if s.path == '/tls' else bytes(2 << 20)) if s.path != '/tidak-ada' else (s.send_response(404), s.send_header('Content-Length', '0'), s.end_headers())
+    def do_GET(s): s.path == '/putus' and s.cut() or s.say(b'halo from server' if s.path == '/hello' else str(n.server_address[1]).encode() if s.path == '/ending' else CA if s.path == '/ca.pem' else s.connection.version().encode() if s.path == '/tls' else bytes(2 << 20)) if s.path != '/not-exists' else (s.send_response(404), s.send_header('Content-Length', '0'), s.end_headers())
     def do_POST(s): s.say(s.rfile.read(int(s.headers['Content-Length'])))
     def log_message(s, *a): pass
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True
 class E(socketserver.ThreadingTCPServer): daemon_threads = True
 class N(socketserver.BaseRequestHandler):
-    """Says with one letter who it is that comes, and later how that connection ended: "akhir X" waits for it."""
+    """Says with one letter who it is that comes, and later how that connection ended: "ending X" waits for it."""
     ends, new = {}, threading.Condition()
     def handle(s):
         a = s.request.recv(100).decode()
-        if a.startswith('akhir '):
+        if a.startswith('ending '):
             x = a.split(' ', 1)[1]
-            with N.new: N.new.wait_for(lambda: x in N.ends, 3); s.request.sendall(N.ends.get(x, 'masih ada').encode())
+            with N.new: N.new.wait_for(lambda: x in N.ends, 3); s.request.sendall(N.ends.get(x, 'masih exists').encode())
             return
         s.request.sendall(b'!'); got = b''
         try:

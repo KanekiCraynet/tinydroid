@@ -10,5 +10,5 @@ python3 tests/web.py > $D/port & S=$!
 while [ ! -s $D/port ]; do sleep 0.05; done
 $R env HOME=$D/home TINYDROID_BROWSER="$B" timeout ${T:-100} "$PWD/target/${P:-debug}/tinydroid" "$PWD/target/web.apk" --sys ${SYS:-image} --data $D/home/root --net --prop debug.port=$(cat $D/port) --log 4 "$@" --script "${SCRIPT:-suite 90000; mem}" > $D/log 2>&1
 kill $S
-awk '/Uji: .*FAILED|panick|Crash/ { n = 5; print substr($0, 1, 240); next } n > 0 { n--; print substr($0, 1, 160) }' $D/log
-F=$(grep -c 'Uji: .*: FAILED' $D/log); echo "$(grep -c 'Uji: .*: ok' $D/log) ok, $F failed"; cp $D/log /tmp/web.log; rm -rf $D; [ $F = 0 ]
+awk '/Test: .*FAILED|panick|Crash/ { n = 5; print substr($0, 1, 240); next } n > 0 { n--; print substr($0, 1, 160) }' $D/log
+F=$(grep -c 'Test: .*: FAILED' $D/log); echo "$(grep -c 'Test: .*: ok' $D/log) ok, $F failed"; cp $D/log /tmp/web.log; rm -rf $D; [ $F = 0 ]

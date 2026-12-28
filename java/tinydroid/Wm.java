@@ -251,7 +251,7 @@ public abstract class Wm extends IWindowManager.Stub {
     void game() { hideBar(wish); }
     void hideBar(boolean h) {
         wish = h;
-        h |= Setelan.playing;
+        h |= Prefs.playing;
         if (h == barHidden) return;
         barHidden = h;
         for (Win w : new ArrayList<>(wins)) changed(w);
@@ -265,7 +265,7 @@ public abstract class Wm extends IWindowManager.Stub {
         user = r;
         Atm.get().follow();
         if (s.isEmpty() && Sys.display()[4] != r) { user = was; Sys.host("toast 3000 " + (r == 1 ? tr("This app only works in portrait") : tr("This app only works in landscape"))); return; }
-        Setelan.held(r);
+        Prefs.held(r);
     }
     private static IBinder owner(Win w) { while (w.parent != null) w = w.parent; return w.a.token; }
     /** The device is held another way. The windows of this activity get their new places, or without one those that belong to none. */
@@ -469,7 +469,7 @@ public abstract class Wm extends IWindowManager.Stub {
     private static final int SEEN = 50;
     private void key(int action, int key, long down, long time, int meta) {
         long[] h = held.get(key);
-        if (action == 1 && Setelan.playing && h != null && key != KeyEvent.KEYCODE_BACK && time - h[0] < SEEN) { new Handler(Looper.getMainLooper()).postDelayed(() -> key(1, key, down, h[0] + SEEN, meta), h[0] + SEEN - time); return; }
+        if (action == 1 && Prefs.playing && h != null && key != KeyEvent.KEYCODE_BACK && time - h[0] < SEEN) { new Handler(Looper.getMainLooper()).postDelayed(() -> key(1, key, down, h[0] + SEEN, meta), h[0] + SEEN - time); return; }
         press(action, key, down, time, meta);
     }
     /** Keys wait for the window of the activity in front, as on a phone: one that has just begun has none yet, and what lies below must not get them. */

@@ -923,6 +923,12 @@ Tinydroid, membuka...
 An app wants to open this page in the browser:
 Aplikasi ingin membuka halaman ini di browser:
 
+Open in browser
+Buka di browser
+
+Dismiss
+Tutup
+
 Android apps
 Aplikasi Android
 

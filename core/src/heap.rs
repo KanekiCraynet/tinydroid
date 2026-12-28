@@ -95,7 +95,7 @@ pub struct Layout {
     pub refs: *const u16,
 }
 
-/// What collections cost, for tests/sampah.sh: number, time and the longest of minor and full ones, of steps and of the ends of marking in steps, and the time of their parts.
+/// What collections cost, for tests/garbage.sh: number, time and the longest of minor and full ones, of steps and of the ends of marking in steps, and the time of their parts.
 #[derive(Default)]
 pub struct Tally { pub sort: [[u64; 3]; 4], pub part: [[u64; PARTS.len()]; 4], at: u64, now: usize, /* the parts of this one */ row: [u64; PARTS.len()] }
 /// (the last one: roots that did not change, for marking in steps)
@@ -316,10 +316,10 @@ impl Heap {
     #[inline(always)]
     pub fn aget(&self, r: Ref, i: u32) -> Ref { self.r32(r, 8 + i * 4) }
     #[inline(always)]
-    pub fn aset(&self, r: Ref, i: u32, v: Ref) { self.w32(r, 8 + i * 4, v); self.dirty(if self.len(r) > LONG { r + 8 + i * 4 + CARD } else { r }); }
+    pub fn asset(&self, r: Ref, i: u32, v: Ref) { self.w32(r, 8 + i * 4, v); self.dirty(if self.len(r) > LONG { r + 8 + i * 4 + CARD } else { r }); }
     /// The same if nobody knows whether r is an array
     #[inline]
-    pub fn wany(&self, r: Ref, off: u32, v: Ref) { if off >= 8 && self.layouts[self.class_of(r) as usize].kind == K_ARR { self.aset(r, (off - 8) / 4, v) } else { self.wref(r, off, v) } }
+    pub fn wany(&self, r: Ref, off: u32, v: Ref) { if off >= 8 && self.layouts[self.class_of(r) as usize].kind == K_ARR { self.asset(r, (off - 8) / 4, v) } else { self.wref(r, off, v) } }
     /// n elements of this array were written, from the one with the number i on.
     pub fn wrote(&self, r: Ref, i: u32, n: u32) {
         if n == 0 { return; }

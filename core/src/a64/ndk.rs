@@ -181,19 +181,19 @@ pub fn functions(r: &mut dyn Table) {
 
     // ---- assets ----
     use crate::fw::assets::Asset;
-    fn aset(h: u64) -> &'static mut Asset { unsafe { &mut *(h as usize as *mut Asset) } }
+    fn asset(h: u64) -> &'static mut Asset { unsafe { &mut *(h as usize as *mut Asset) } }
     r.f("AAssetManager_fromJava", |vm, c| { let o = super::jni::deref(vm, c, x!(c, 1)); Ok(if o == 0 { 0 } else { vm.get_field(o, "mObject") }) });
     r.f("AAssetManager_open", |vm, c| { let n = unsafe { cstr(x!(c, 1)) }; Ok(crate::fw::assets::open_native(vm, x!(c, 0), &format!("assets/{n}")).map_or(0, crate::handle)) });
-    r.f("AAsset_close", |_, c| { if x!(c, 0) != 0 { unsafe { drop(Box::from_raw(aset(x!(c, 0)))) } } Ok(0) });
-    r.f("AAsset_read", |_, c| { let n = aset(x!(c, 0)).read(unsafe { std::slice::from_raw_parts_mut(x!(c, 1) as usize as *mut u8, x!(c, 2) as usize) }); Ok(n as u64) });
-    r.f("AAsset_getLength", |_, c| Ok(aset(x!(c, 0)).size));
-    r.f("AAsset_getLength64", |_, c| Ok(aset(x!(c, 0)).size));
-    r.f("AAsset_getRemainingLength", |_, c| { let a = aset(x!(c, 0)); Ok(a.size - a.pos) });
-    r.f("AAsset_getBuffer", |_, c| { let a = aset(x!(c, 0)); if !a.comp { crate::mem::all(a.src); return Ok(a.src.as_ptr() as u64); } if a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); } Ok(a.whole.as_ref().unwrap().as_ptr() as u64) });
-    r.f("AAsset_seek", |_, c| { let a = aset(x!(c, 0)); let o = x!(c, 1) as i64; let p = match x!(c, 2) { 0 => o, 1 => a.pos as i64 + o, _ => a.size as i64 + o }; if p < 0 || p as u64 > a.size { return Ok(u64::MAX); } if a.comp && a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); } a.pos = p as u64; Ok(p as u64) });
+    r.f("AAsset_close", |_, c| { if x!(c, 0) != 0 { unsafe { drop(Box::from_raw(asset(x!(c, 0)))) } } Ok(0) });
+    r.f("AAsset_read", |_, c| { let n = asset(x!(c, 0)).read(unsafe { std::slice::from_raw_parts_mut(x!(c, 1) as usize as *mut u8, x!(c, 2) as usize) }); Ok(n as u64) });
+    r.f("AAsset_getLength", |_, c| Ok(asset(x!(c, 0)).size));
+    r.f("AAsset_getLength64", |_, c| Ok(asset(x!(c, 0)).size));
+    r.f("AAsset_getRemainingLength", |_, c| { let a = asset(x!(c, 0)); Ok(a.size - a.pos) });
+    r.f("AAsset_getBuffer", |_, c| { let a = asset(x!(c, 0)); if !a.comp { crate::mem::all(a.src); return Ok(a.src.as_ptr() as u64); } if a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); } Ok(a.whole.as_ref().unwrap().as_ptr() as u64) });
+    r.f("AAsset_seek", |_, c| { let a = asset(x!(c, 0)); let o = x!(c, 1) as i64; let p = match x!(c, 2) { 0 => o, 1 => a.pos as i64 + o, _ => a.size as i64 + o }; if p < 0 || p as u64 > a.size { return Ok(u64::MAX); } if a.comp && a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); } a.pos = p as u64; Ok(p as u64) });
     for n in ["AAsset_openFileDescriptor", "AAsset_openFileDescriptor64"] {
         r.f(n, |vm, c| {
-            let a = aset(x!(c, 0));
+            let a = asset(x!(c, 0));
             let Some((p, at)) = &a.file else { return Ok(u64::MAX) };
             let Ok(fd) = vm.ext.files.open(p, 0, 0) else { return Ok(u64::MAX) };
             w64(x!(c, 1), *at);
@@ -201,9 +201,9 @@ pub fn functions(r: &mut dyn Table) {
             Ok(fd as u64)
         });
     }
-    r.f("AAsset_seek64", |_, c| { let a = aset(x!(c, 0)); let o = x!(c, 1) as i64; let p = match x!(c, 2) { 0 => o, 1 => a.pos as i64 + o, _ => a.size as i64 + o }; if p < 0 || p as u64 > a.size { return Ok(u64::MAX); } if a.comp && a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); } a.pos = p as u64; Ok(p as u64) });
-    r.f("AAsset_getRemainingLength64", |_, c| { let a = aset(x!(c, 0)); Ok(a.size - a.pos) });
-    r.f("AAsset_isAllocated", |_, c| Ok(aset(x!(c, 0)).comp as u64));
+    r.f("AAsset_seek64", |_, c| { let a = asset(x!(c, 0)); let o = x!(c, 1) as i64; let p = match x!(c, 2) { 0 => o, 1 => a.pos as i64 + o, _ => a.size as i64 + o }; if p < 0 || p as u64 > a.size { return Ok(u64::MAX); } if a.comp && a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); } a.pos = p as u64; Ok(p as u64) });
+    r.f("AAsset_getRemainingLength64", |_, c| { let a = asset(x!(c, 0)); Ok(a.size - a.pos) });
+    r.f("AAsset_isAllocated", |_, c| Ok(asset(x!(c, 0)).comp as u64));
     // a folder: the names of its files, and which one comes next
     fn folder(h: u64) -> &'static mut (Vec<std::ffi::CString>, usize) { unsafe { &mut *(h as usize as *mut _) } }
     r.f("AAssetManager_openDir", |_, c| { let v: Vec<std::ffi::CString> = crate::fw::assets::files_in(x!(c, 0), &unsafe { cstr(x!(c, 1)) }).into_iter().filter_map(|n| std::ffi::CString::new(n).ok()).collect(); Ok(Box::into_raw(Box::new((v, 0usize))) as usize as u64) });

@@ -22,7 +22,7 @@ class World {
     static final String[] WANT = {
         "Dienstag, 3. März 2020|Di., 3. März 2020, 3:25 PM|-1.234.567,891|1.234,50\u00a0€|25\u00a0%|other one other other other|A, B und C|vor 5 Minuten|2 0",
         "mardi 3 mars 2020|mar. 3 mars 2020 à 3:25 PM|-1\u202f234\u202f567,891|1\u202f234,50\u00a0€|25\u00a0%|one one other other other|A, B et C|il y a 5 minutes|2 0",
-        "wtorek, 3 marca 2020|wt., 3 mar 2020, 3:25 PM|-1\u00a0234\u00a0567,891|1\u00a0234,50\u00a0zł|25%|many one few many many|A, B i C|5 minut temu|2 0",
+        "wtorek, 3 marca 2020|wt., 3 mar 2020, 3:25 PM|-1\u00a0234\u00a0567,891|1\u00a0234,50\u00a0zł|25%|many one few many many|A, B i C|5 minut meet|2 0",
         "вторник, 3 марта 2020 г.|вт, 3 мар. 2020 г., 3:25 PM|-1\u00a0234\u00a0567,891|1\u00a0234,50\u00a0₽|25\u00a0%|many one few many one|A, B и C|5 минут назад|2 0",
         "3 Mart 2020 Salı|3 Mar 2020 Sal ÖS 3:25|-1.234.567,891|₺1.234,50|%25|other one other other other|A, B ve C|5 dakika önce|2 0",
         "الثلاثاء، ٣ مارس ٢٠٢٠|الثلاثاء، ٣ مارس ٢٠٢٠ ٣:٢٥ م|-١٬٢٣٤٬٥٦٧٫٨٩١|١٬٢٣٤٫٥٠\u00a0ج.م.\u200f|٢٥٪|zero one two few many|A وB وC|قبل ٥ دقائق|7 1",
@@ -50,13 +50,13 @@ class World {
         s.test("languages: order, names, capitals", () -> {
             eq(sort("sv", "zon ö ä å a b"), "a b zon å ä ö"); eq(sort("de", "zon ö ä å a b"), "a å ä b ö zon"); eq(sort("tr", "I i ı İ h j"), "h ı I i İ j"); eq(sort("cs", "ch c h d i"), "c d h ch i"); eq(sort("ja", "カ 中 あ 一 か"), "あ カ か 一 中"); eq(sort("zh", "中 一 文 人"), "人 文 一 中"); eq(sort("ko", "하 가 나"), "가 나 하"); eq(sort("ru", "я ё е ж"), "е ё ж я");
             Locale ja = Locale.JAPAN, tw = Locale.TAIWAN; eq(ja.getDisplayName(ja), "日本語 (日本)"); eq(Locale.US.getDisplayName(tw), "英文 (美國)"); eq(Locale.US.getDisplayName(Locale.CHINA), "英语 (美国)"); eq(new Locale("ar", "EG").getDisplayName(Locale.FRANCE), "arabe (Égypte)"); eq(Currency.getInstance("EUR").getDisplayName(Locale.GERMANY), "Euro"); eq(Currency.getInstance("JPY").getSymbol(ja), "￥");
-            eq("istanbul".toUpperCase(new Locale("tr")), "İSTANBUL"); eq("ISI".toLowerCase(new Locale("az")), "ısı"); eq("Ì".toLowerCase(new Locale("lt")), "i\u0307\u0300"); eq("μαΐου ρόιδο".toUpperCase(new Locale("el")), "ΜΑΪΟΥ ΡΟΪΔΟ");
+            eq("istanbul".toUpperCase(new Locale("tr")), "İSTANBUL"); eq("FILL".toLowerCase(new Locale("az")), "ısı"); eq("Ì".toLowerCase(new Locale("lt")), "i\u0307\u0300"); eq("μαΐου ρόιδο".toUpperCase(new Locale("el")), "ΜΑΪΟΥ ΡΟΪΔΟ");
             TimeZone z = TimeZone.getTimeZone("Asia/Tokyo"); eq(z.getDisplayName(false, TimeZone.LONG, ja), "日本標準時"); eq(z.getDisplayName(false, TimeZone.LONG, Locale.FRANCE), "heure normale du Japon"); eq(TimeZone.getTimeZone("Europe/Paris").getDisplayName(true, TimeZone.SHORT, Locale.GERMANY), "MESZ"); eq(TimeZone.getTimeZone("PRC").getDisplayName(false, TimeZone.LONG, Locale.US), "China Standard Time");
             Set<String> all = new HashSet<>(); for (Locale l : Locale.getAvailableLocales()) all.add(l.toLanguageTag()); eq(all.size() > 700 && all.contains("sw-KE") && all.contains("he-IL") && all.contains("zh-Hant-TW"), true);
         });
         s.test("languages: Android's words for an app that chooses its own", () -> {
             // others than those of the device first, then the ones that every device has
-            for (String[] x : new String[][] { { "de", "Abbrechen", "Kopieren" }, { "fr", "Annuler", "Copier" }, { "zh-TW", "取消", "複製" }, { "id", "Batal", "Salin" }, { "en", "Cancel", "Copy" } }) {
+            for (String[] x : new String[][] { { "de", "Abbrechen", "Kopieren" }, { "fr", "Annuler", "Copier" }, { "zh-TW", "取消", "複製" }, { "id", "Batal", "Copy" }, { "en", "Cancel", "Copy" } }) {
                 android.content.res.Configuration c = new android.content.res.Configuration(); c.setLocale(Locale.forLanguageTag(x[0])); android.content.Context d = s.createConfigurationContext(c);
                 eq(d.getString(android.R.string.cancel) + " " + d.getString(android.R.string.copy), x[1] + " " + x[2]);
             }

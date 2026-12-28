@@ -47,11 +47,11 @@ public class Suite extends Activity {
         super.onCreate(b);
         TextView v = new TextView(this); v.setTextSize(11);
         ScrollView s = new ScrollView(this); s.setFitsSystemWindows(true); s.addView(v); setContentView(s);
-        if (prop("debug.tulis").length() > 0) { new Thread(() -> { try { Simpan.loop(this); } catch (Exception e) { Log.e("Suite", "loop", e); } }).start(); return; }
+        if (prop("debug.write").length() > 0) { new Thread(() -> { try { Save.loop(this); } catch (Exception e) { Log.e("Suite", "loop", e); } }).start(); return; }
         if (prop("debug.page").length() > 0) { String[] p = prop("debug.page").split(","); Letters.page(this, Float.parseFloat(p[0]), Integer.parseInt(p[1])); return; }
-        // falls on a thread of its own, with something that cannot be printed (tests/pergi.sh)
+        // falls on a thread of its own, with something that cannot be printed (tests/leave.sh)
         if (prop("debug.fall").length() > 0) { new Thread(() -> { throw new RuntimeException("falls") { @Override public void printStackTrace(PrintWriter w) { throw new IllegalStateException("not now"); } }; }).start(); return; }
-        new Thread(() -> { all(); Putar.last(this); Log.i("Suite", "done"); runOnUiThread(() -> v.setText(String.join("\n", out))); }, "suite").start();
+        new Thread(() -> { all(); Turn.last(this); Log.i("Suite", "done"); runOnUiThread(() -> v.setText(String.join("\n", out))); }, "suite").start();
     }
     /** testsrc of ffmpeg, 64 x 48, with B pictures; sizes and times of the pictures in it */
     static final byte[] CLIP = Base64.getDecoder().decode("AAAAAWdNQArsoj2AiAAAAwAIAAADAZB4kSywAAAAAWjvvIAAAAFliIQAJf8RxMnUDv//hsHpeUUoK9Zc69NFeLNRVLEO80jalaiGJFD1SQchm1rcX91Zff354iusgAkTPmwjNHA8qhBnYJUUxtTGoRQMR3eP9FPId8zOykxRikazabzlA3durcugrXhBW5TetE7+uquIERH01MYdjVKA55wat9EKN0vr89VgXSVcSZ0Fy2jobQnPppKsKO3kBNr23s0RXrUorCa/tjSV0tFVsrGWUi8IdZOoYtrOwjKxe2nmQTzQV0uEsZHE8Hn2PKxbGuZv6zhh8ibpxnUkQyItRCbIlr9MzyvC8XE594TWQnLvIQMcvgsppJJnxI+UfKRsA4vdsbkXCEJHNRfvumjBDl2kKopvhBnIXR1fYV3CESv3IvnG5VefZfJdllEKfOx2R+xUSFPuxCfSKA1AdY2YLQoluKRVAqF2ws4ihEMit6yEETIWA5lVCbo9Fi3vGT3YT8MkSrP3fYWZpr4/DEwfhzBipXCemD9dh3mIPhrZgnhXrC8YKqVABr71r6JtBFgkO5+wonShbwAAAAFBmiMYhT8/CM9Hwx9btd/RDheZnAAAAAFBnkFCHv+cgQAAAAEBnmJEEH+ggAAAAAFBmmY0TEMfTfjp0kRjrMRGU91f5V/sku9dL99cwuA9AAAAAUGehEURLD3/nIEAAAABAZ6lRBB/oIEAAAABQZqpNExBB2lI3FGNV9wYmnekA2Y6TlTRAAAAAUGex0UVLD3/nIAAAAABAZ7oRBB/oIA=");
@@ -66,7 +66,7 @@ public class Suite extends Activity {
     /** What began at that time (System.nanoTime) has had so many ms at most. More where each collection is checked, which takes many times as long as the collection (tests/suite.sh) */
     static void within(long began, long ms, String what) {
         long t = (System.nanoTime() - began) / 1000000;
-        if (t > (prop("debug.diperiksa").isEmpty() ? ms : ms * 4)) throw new AssertionError(what + " took " + t + " ms");
+        if (t > (prop("debug.checked").isEmpty() ? ms : ms * 4)) throw new AssertionError(what + " took " + t + " ms");
     }
     static byte[] all(InputStream i) throws IOException { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = i.read(b)) > 0) o.write(b, 0, n); return o.toByteArray(); }
     static void write(File f, String s) throws IOException { try (FileOutputStream o = new FileOutputStream(f)) { o.write(s.getBytes()); } }
@@ -82,11 +82,11 @@ public class Suite extends Activity {
     }
     void all() {
         if (prop("debug.tes").equals("few")) World.few(this);
-        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); Answers.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
+        Read.all(this); Lock.all(this); Gallery.all(this); Other.all(this); Answers.all(this); World.all(this); Letters.all(this); Table.all(this); Finger.all(this); News.all(this); Book.all(this); Services.all(this); Assemble.all(this); Sound.all(this); Platform.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Native.all(this); Save.all(this); Turn.all(this); Pictures.all(this); Reader.all(this); AccountTest.all(this); Phones.all(this); Text.all(this); Hold.all(this); Resilient.all(this);
         test("keys", () -> {
             KeyPairGenerator g = KeyPairGenerator.getInstance("EC"); g.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
             KeyPair a = g.generateKeyPair(), b = g.generateKeyPair();
-            byte[] m = "pesan".getBytes();
+            byte[] m = "message".getBytes();
             Signature s = Signature.getInstance("SHA256withECDSA"); s.initSign(a.getPrivate()); s.update(m); byte[] x = s.sign();
             s.initVerify(a.getPublic()); s.update(m); eq(s.verify(x), true);
             s.initVerify(b.getPublic()); s.update(m); eq(s.verify(x), false);
@@ -96,9 +96,9 @@ public class Suite extends Activity {
             KeyPairGenerator r = KeyPairGenerator.getInstance("RSA"); r.initialize(1024); KeyPair o = r.generateKeyPair();
             s = Signature.getInstance("SHA256withRSA"); s.initSign(o.getPrivate()); s.update(m); x = s.sign(); s.initVerify(o.getPublic()); s.update(m); eq(s.verify(x), true);
             s = Signature.getInstance("SHA256withRSA/PSS"); s.initSign(o.getPrivate()); s.update(m); x = s.sign(); s.initVerify(o.getPublic()); s.update(m); eq(s.verify(x), true);
-            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding"); c.init(1, o.getPublic()); x = c.doFinal(m); c.init(2, o.getPrivate()); eq(new String(c.doFinal(x)), "pesan");
+            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding"); c.init(1, o.getPublic()); x = c.doFinal(m); c.init(2, o.getPrivate()); eq(new String(c.doFinal(x)), "message");
             c = javax.crypto.Cipher.getInstance("DESede/CBC/PKCS5Padding"); javax.crypto.SecretKey d = new javax.crypto.spec.SecretKeySpec(new byte[24], "DESede"); javax.crypto.spec.IvParameterSpec iv = new javax.crypto.spec.IvParameterSpec(new byte[8]);
-            c.init(1, d, iv); x = c.doFinal(m); c.init(2, d, iv); eq(new String(c.doFinal(x)), "pesan");
+            c.init(1, d, iv); x = c.doFinal(m); c.init(2, d, iv); eq(new String(c.doFinal(x)), "message");
         });
         test("certificates", () -> {
             byte[] pem = get("http://10.0.2.2:" + prop("debug.port") + "/ca.pem", null);
@@ -117,14 +117,14 @@ public class Suite extends Activity {
             for (String v : new String[] { "TLSv1.3", "TLSv1.2" }) {
                 javax.net.ssl.SSLContext x = javax.net.ssl.SSLContext.getInstance(v); x.init(null, t.getTrustManagers(), null);
                 eq(new String(get(u + "/tls", x.getSocketFactory())), v);
-                eq(new String(get(u + "/hello", x.getSocketFactory())), "halo dari server");
+                eq(new String(get(u + "/hello", x.getSocketFactory())), "halo from server");
                 long a = System.nanoTime(); eq(get(u + "/big", x.getSocketFactory()).length, 2 << 20); Log.i("Suite", v + " 2 MB in " + (System.nanoTime() - a) / 1000000 + " ms");
             }
         });
         test("files", () -> {
             Path d = getFilesDir().toPath().resolve("n/a/b");
             Files.createDirectories(d);
-            Files.write(d.resolve("x.txt"), "satu\ndua\n".getBytes());
+            Files.write(d.resolve("x.txt"), "one\ndua\n".getBytes());
             eq(Files.readAllLines(d.resolve("x.txt")).size(), 2);
             Files.copy(d.resolve("x.txt"), d.resolve("y.txt")); Files.move(d.resolve("y.txt"), d.resolve("z.txt"));
             eq(Files.exists(d.resolve("y.txt")), false); eq(Files.size(d.resolve("z.txt")), 9L);
@@ -155,7 +155,7 @@ public class Suite extends Activity {
             android.webkit.MimeTypeMap m = android.webkit.MimeTypeMap.getSingleton();
             String[] t = { "jpg image/jpeg", "webp image/webp", "heic image/heic", "gif image/gif", "mp4 video/mp4", "webm video/webm", "3gp video/3gpp", "ogg audio/ogg", "apk application/vnd.android.package-archive", "pdf application/pdf", "json application/json", "txt text/plain" };
             for (String x : t) { String[] p = x.split(" "); eq(m.getMimeTypeFromExtension(p[0]), p[1]); eq(m.getMimeTypeFromExtension(m.getExtensionFromMimeType(p[1])), p[1]); }
-            eq(m.hasMimeType("image/avif"), false); eq(m.getExtensionFromMimeType("tidak/ada"), null); eq(URLConnection.guessContentTypeFromName("/a/b.mp4"), "video/mp4");
+            eq(m.hasMimeType("image/avif"), false); eq(m.getExtensionFromMimeType("not/exists"), null); eq(URLConnection.guessContentTypeFromName("/a/b.mp4"), "video/mp4");
         });
         test("addresses in digits", () -> {
             String[] t = { "1.2.3.4 1.2.3.4", "0177.00.00.01 177.0.0.1", "64:ff9b::1.2.3.4 64:ff9b::102:304", "::9abc:5678 ::154.188.86.120", "::ffff:127.0.0.1 127.0.0.1", "::1 ::1", "2001:DB8::1:2 2001:db8::1:2" };
@@ -165,25 +165,25 @@ public class Suite extends Activity {
         });
         test("clipboard", () -> {
             ClipboardManager c = getSystemService(ClipboardManager.class); CountDownLatch l = new CountDownLatch(1); runOnUiThread(() -> c.addPrimaryClipChangedListener(l::countDown)); Thread.sleep(20);
-            c.setPrimaryClip(ClipData.newPlainText("uji", "disalin é")); eq(l.await(2, TimeUnit.SECONDS), true); eq(c.hasPrimaryClip(), true); eq(c.getPrimaryClip().getItemAt(0).coerceToText(this).toString(), "disalin é"); eq(c.getPrimaryClipDescription().hasMimeType("text/plain"), true);
+            c.setPrimaryClip(ClipData.newPlainText("test", "disalin é")); eq(l.await(2, TimeUnit.SECONDS), true); eq(c.hasPrimaryClip(), true); eq(c.getPrimaryClip().getItemAt(0).coerceToText(this).toString(), "disalin é"); eq(c.getPrimaryClipDescription().hasMimeType("text/plain"), true);
             c.clearPrimaryClip(); eq(c.hasPrimaryClip(), false);
         });
         test("documents", () -> {
             ContentResolver c = getContentResolver(); String au = "com.android.externalstorage.documents";
-            File d = new File("/sdcard/Documents/uji"); wipe(d); eq(d.mkdirs(), true); write(new File(d, "satu.txt"), "halo"); new File(d, "sub").mkdir();
-            android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(au, "primary:Documents/uji"), top = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "primary:Documents/uji");
+            File d = new File("/sdcard/Documents/test"); wipe(d); eq(d.mkdirs(), true); write(new File(d, "one.txt"), "halo"); new File(d, "sub").mkdir();
+            android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(au, "primary:Documents/test"), top = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "primary:Documents/test");
             eq(android.provider.DocumentsContract.isTreeUri(tree), true); eq(android.provider.DocumentsContract.isDocumentUri(this, top), true);
             try (Cursor q = c.query(android.provider.DocumentsContract.buildRootsUri(au), null, null, null, null)) { eq(q.getCount(), 1); q.moveToFirst(); eq(q.getString(q.getColumnIndex("document_id")), "primary:"); }
-            try (Cursor q = c.query(android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, "primary:Documents/uji"), new String[] { "document_id", "_display_name", "_size", "mime_type", "flags" }, null, null, null)) {
+            try (Cursor q = c.query(android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, "primary:Documents/test"), new String[] { "document_id", "_display_name", "_size", "mime_type", "flags" }, null, null, null)) {
                 eq(q.getCount(), 2); Map<String, String> m = new HashMap<>(); while (q.moveToNext()) m.put(q.getString(1), q.getString(0) + " " + q.getString(2) + " " + q.getString(3));
-                eq(m.get("satu.txt"), "primary:Documents/uji/satu.txt 4 text/plain"); eq(m.get("sub"), "primary:Documents/uji/sub null vnd.android.document/directory");
+                eq(m.get("one.txt"), "primary:Documents/test/one.txt 4 text/plain"); eq(m.get("sub"), "primary:Documents/test/sub null vnd.android.document/directory");
             }
-            android.net.Uri n = android.provider.DocumentsContract.createDocument(c, top, "text/plain", "baru"); eq(new File(d, "baru.txt").exists(), true); eq(c.getType(n), "text/plain");
-            try (OutputStream o = c.openOutputStream(n)) { o.write("panjang sekali".getBytes()); } try (OutputStream o = c.openOutputStream(n, "rwt")) { o.write("isi".getBytes()); } try (OutputStream o = c.openOutputStream(n, "wa")) { o.write("+".getBytes()); } eq(new String(all(c.openInputStream(n))), "isi+");
-            try (Cursor q = c.query(n, new String[] { android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE }, null, null, null)) { eq(q.moveToFirst(), true); eq(q.getString(0), "baru.txt"); eq(q.getLong(1), 4L); }
-            n = android.provider.DocumentsContract.renameDocument(c, n, "lain.md"); eq(new File(d, "lain.md").exists(), true); eq(android.provider.DocumentsContract.getDocumentId(n), "primary:Documents/uji/lain.md");
-            android.net.Uri sub = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "primary:Documents/uji/sub"); n = android.provider.DocumentsContract.moveDocument(c, n, top, sub); eq(new File(d, "sub/lain.md").exists(), true);
-            eq(android.provider.DocumentsContract.copyDocument(c, n, top) != null, true); eq(new File(d, "lain.md").length(), 4L);
+            android.net.Uri n = android.provider.DocumentsContract.createDocument(c, top, "text/plain", "new"); eq(new File(d, "new.txt").exists(), true); eq(c.getType(n), "text/plain");
+            try (OutputStream o = c.openOutputStream(n)) { o.write("length once".getBytes()); } try (OutputStream o = c.openOutputStream(n, "rwt")) { o.write("fill".getBytes()); } try (OutputStream o = c.openOutputStream(n, "wa")) { o.write("+".getBytes()); } eq(new String(all(c.openInputStream(n))), "fill+");
+            try (Cursor q = c.query(n, new String[] { android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE }, null, null, null)) { eq(q.moveToFirst(), true); eq(q.getString(0), "new.txt"); eq(q.getLong(1), 4L); }
+            n = android.provider.DocumentsContract.renameDocument(c, n, "other.md"); eq(new File(d, "other.md").exists(), true); eq(android.provider.DocumentsContract.getDocumentId(n), "primary:Documents/test/other.md");
+            android.net.Uri sub = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "primary:Documents/test/sub"); n = android.provider.DocumentsContract.moveDocument(c, n, top, sub); eq(new File(d, "sub/other.md").exists(), true);
+            eq(android.provider.DocumentsContract.copyDocument(c, n, top) != null, true); eq(new File(d, "other.md").length(), 4L);
             eq(android.provider.DocumentsContract.isChildDocument(c, top, n), true); eq(android.provider.DocumentsContract.deleteDocument(c, sub), true); eq(new File(d, "sub").exists(), false);
             try { c.openInputStream(android.provider.DocumentsContract.buildDocumentUri(au, "primary:../../../data/system")); eq(1, 2); } catch (FileNotFoundException e) { }
             try { c.openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "primary:Download/x")); eq(1, 2); } catch (SecurityException e) { }
@@ -202,22 +202,22 @@ public class Suite extends Activity {
             g.start(); for (Thread x : t) x.start(); for (Thread x : t) x.join(); stop.set(true); g.join(); eq(bad.get(), 0);
         });
         test("media", () -> {
-            ContentResolver c = getContentResolver(); android.net.Uri im = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI; File d = new File("/sdcard/Pictures/Uji"); wipe(d);
-            ContentValues v = new ContentValues(); v.put("_display_name", "a.png"); v.put("mime_type", "image/png"); v.put("relative_path", "Pictures/Uji"); v.put("is_pending", 1);
+            ContentResolver c = getContentResolver(); android.net.Uri im = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI; File d = new File("/sdcard/Pictures/Test"); wipe(d);
+            ContentValues v = new ContentValues(); v.put("_display_name", "a.png"); v.put("mime_type", "image/png"); v.put("relative_path", "Pictures/Test"); v.put("is_pending", 1);
             android.net.Uri u = c.insert(im, v); android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888); b.eraseColor(0xff1f57c3);
             try (OutputStream o = c.openOutputStream(u)) { eq(b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o), true); }
             String[] p = { "_id", "_display_name", "_size", "width", "height", "bucket_display_name", "relative_path", "_data" };
-            try (Cursor q = c.query(im, p, "relative_path=?", new String[] { "Pictures/Uji/" }, null)) { eq(q.getCount(), 0); }
+            try (Cursor q = c.query(im, p, "relative_path=?", new String[] { "Pictures/Test/" }, null)) { eq(q.getCount(), 0); }
             v.clear(); v.put("is_pending", 0); eq(c.update(u, v, null, null), 1);
-            for (int i = 0; i < 5; i++) { write(new File(d, "b" + i + ".jpg"), "bukan gambar"); new File(d, "b" + i + ".jpg").setLastModified(1600000000000L + i * 1000000L); } write(new File(d, "c.txt"), "teks"); new File(d, "sembunyi").mkdir(); write(new File(d, "sembunyi/.nomedia"), ""); write(new File(d, "sembunyi/x.jpg"), "x");
-            try (Cursor q = c.query(im, p, "relative_path=? AND _size>?", new String[] { "Pictures/Uji/", "50" }, null)) { eq(q.getCount(), 1); q.moveToFirst(); eq(ContentUris.withAppendedId(im, q.getLong(0)), u); eq(q.getString(1), "a.png"); eq(q.getInt(3), 300); eq(q.getInt(4), 200); eq(q.getString(5), "Uji"); eq(new File(q.getString(7)).length(), q.getLong(2)); }
-            try (Cursor q = c.query(im, new String[] { "_display_name", "owner_package_name" }, "bucket_display_name='Uji' AND mime_type LIKE 'image/%'", null, "date_modified ASC")) { eq(q.getCount(), 6); q.moveToPosition(1); eq(q.getString(0), "b1.jpg"); eq(q.getString(1), getPackageName()); }
-            Bundle a = new Bundle(); a.putInt(ContentResolver.QUERY_ARG_LIMIT, 3); a.putInt(ContentResolver.QUERY_ARG_OFFSET, 2); a.putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, new String[] { "_display_name" }); a.putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_ASCENDING); a.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "relative_path LIKE 'Pictures/Uji/%'");
+            for (int i = 0; i < 5; i++) { write(new File(d, "b" + i + ".jpg"), "not picture"); new File(d, "b" + i + ".jpg").setLastModified(1600000000000L + i * 1000000L); } write(new File(d, "c.txt"), "text"); new File(d, "sembunyi").mkdir(); write(new File(d, "sembunyi/.nomedia"), ""); write(new File(d, "sembunyi/x.jpg"), "x");
+            try (Cursor q = c.query(im, p, "relative_path=? AND _size>?", new String[] { "Pictures/Test/", "50" }, null)) { eq(q.getCount(), 1); q.moveToFirst(); eq(ContentUris.withAppendedId(im, q.getLong(0)), u); eq(q.getString(1), "a.png"); eq(q.getInt(3), 300); eq(q.getInt(4), 200); eq(q.getString(5), "Test"); eq(new File(q.getString(7)).length(), q.getLong(2)); }
+            try (Cursor q = c.query(im, new String[] { "_display_name", "owner_package_name" }, "bucket_display_name='Test' AND mime_type LIKE 'image/%'", null, "date_modified ASC")) { eq(q.getCount(), 6); q.moveToPosition(1); eq(q.getString(0), "b1.jpg"); eq(q.getString(1), getPackageName()); }
+            Bundle a = new Bundle(); a.putInt(ContentResolver.QUERY_ARG_LIMIT, 3); a.putInt(ContentResolver.QUERY_ARG_OFFSET, 2); a.putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, new String[] { "_display_name" }); a.putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_ASCENDING); a.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "relative_path LIKE 'Pictures/Test/%'");
             try (Cursor q = c.query(android.provider.MediaStore.Files.getContentUri("external"), new String[] { "_display_name", "media_type" }, a, null)) { eq(q.getCount(), 3); q.moveToLast(); eq(q.getString(0), "b2.jpg"); eq(q.getInt(1), 1); }
             android.graphics.Bitmap t = c.loadThumbnail(u, new android.util.Size(96, 96), null); eq(t.getWidth() <= 200 && t.getWidth() >= 96, true); eq(t.getPixel(5, 5), 0xff1f57c3); eq(c.getType(u), "image/png");
-            android.net.Uri[] got = { null }; CountDownLatch l = new CountDownLatch(1); MediaScannerConnection.scanFile(this, new String[] { "/sdcard/Pictures/Uji/b0.jpg" }, null, (s, x) -> { got[0] = x; l.countDown(); }); eq(l.await(3, TimeUnit.SECONDS), true); eq(new String(all(c.openInputStream(got[0]))), "bukan gambar");
+            android.net.Uri[] got = { null }; CountDownLatch l = new CountDownLatch(1); MediaScannerConnection.scanFile(this, new String[] { "/sdcard/Pictures/Test/b0.jpg" }, null, (s, x) -> { got[0] = x; l.countDown(); }); eq(l.await(3, TimeUnit.SECONDS), true); eq(new String(all(c.openInputStream(got[0]))), "not picture");
             eq(android.provider.MediaStore.createDeleteRequest(c, Arrays.asList(u)) != null, true);
-            eq(c.delete(im, "relative_path='Pictures/Uji/' AND _display_name LIKE 'b%'", null), 5); eq(c.delete(u, null, null), 1); eq(d.list().length, 2); wipe(d);
+            eq(c.delete(im, "relative_path='Pictures/Test/' AND _display_name LIKE 'b%'", null), 5); eq(c.delete(u, null, null), 1); eq(d.list().length, 2); wipe(d);
         });
         test("watched folders", () -> {
             File d = new File(getFilesDir(), "intai"), f = new File(d, "a"); wipe(d); d.mkdirs(); LinkedBlockingQueue<String> got = new LinkedBlockingQueue<>();
@@ -249,14 +249,14 @@ public class Suite extends Activity {
             Db h = new Db(this, 1);
             SQLiteDatabase d = h.getWritableDatabase();
             d.beginTransaction();
-            for (int i = 0; i < 500; i++) { ContentValues c = new ContentValues(); c.put("name", "nama " + i); c.put("v", i * 1.5); c.put("b", new byte[] { (byte) i, 2, 3 }); eq(d.insertOrThrow("t", null, c), i + 1L); }
+            for (int i = 0; i < 500; i++) { ContentValues c = new ContentValues(); c.put("name", "name " + i); c.put("v", i * 1.5); c.put("b", new byte[] { (byte) i, 2, 3 }); eq(d.insertOrThrow("t", null, c), i + 1L); }
             d.setTransactionSuccessful(); d.endTransaction();
             // (the whole text has to fit, as in ICU)
-            eq(DatabaseUtils.longForQuery(d, "SELECT count(*) FROM t WHERE name REGEXP ?", new String[] { "nama [0-9]7" }), 9L); eq(DatabaseUtils.longForQuery(d, "SELECT 'nama 7' REGEXP 'nama'", null), 0L); eq(DatabaseUtils.longForQuery(d, "SELECT (NULL REGEXP 'x') IS NULL", null), 1L);
+            eq(DatabaseUtils.longForQuery(d, "SELECT count(*) FROM t WHERE name REGEXP ?", new String[] { "name [0-9]7" }), 9L); eq(DatabaseUtils.longForQuery(d, "SELECT 'name 7' REGEXP 'name'", null), 0L); eq(DatabaseUtils.longForQuery(d, "SELECT (NULL REGEXP 'x') IS NULL", null), 1L);
             try { DatabaseUtils.longForQuery(d, "SELECT 'a' REGEXP '('", null); eq(1, 2); } catch (SQLiteException e) { }
-            try (Cursor c = d.query("t", new String[] { "id", "name", "v", "b" }, "v > ? AND name LIKE ?", new String[] { "700", "nama 4%" }, null, null, "id DESC", "3")) { eq(c.getCount(), 3); c.moveToFirst(); eq(c.getString(1), "nama 499"); eq(c.getDouble(2), 748.5); eq(c.getBlob(3)[0], (byte) 499); eq(c.getType(3), Cursor.FIELD_TYPE_BLOB); }
+            try (Cursor c = d.query("t", new String[] { "id", "name", "v", "b" }, "v > ? AND name LIKE ?", new String[] { "700", "name 4%" }, null, null, "id DESC", "3")) { eq(c.getCount(), 3); c.moveToFirst(); eq(c.getString(1), "name 499"); eq(c.getDouble(2), 748.5); eq(c.getBlob(3)[0], (byte) 499); eq(c.getType(3), Cursor.FIELD_TYPE_BLOB); }
             eq(d.delete("t", "id <= 10", null), 10); ContentValues u = new ContentValues(); u.put("v", 0); eq(d.update("t", u, "id > 490", null), 10);
-            try { u.put("name", "nama 20"); d.insertOrThrow("t", null, u); eq(1, 2); } catch (SQLiteConstraintException e) { eq(e.getMessage().contains("UNIQUE"), true); }
+            try { u.put("name", "name 20"); d.insertOrThrow("t", null, u); eq(1, 2); } catch (SQLiteConstraintException e) { eq(e.getMessage().contains("UNIQUE"), true); }
             try { d.rawQuery("SELECT nope FROM t", null).moveToFirst(); eq(1, 2); } catch (SQLiteException e) { eq(e.getMessage().contains("no such column"), true); }
             // what is wrong is said at once, also to whoever is writing just now, and nobody waits for himself
             long at = android.os.SystemClock.elapsedRealtime(); d.beginTransaction();
@@ -293,8 +293,8 @@ public class Suite extends Activity {
             eq(hex(MessageDigest.getInstance("SHA-256").digest("abc".getBytes())), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
             javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");
             javax.crypto.spec.SecretKeySpec k = new javax.crypto.spec.SecretKeySpec(new byte[16], "AES");
-            c.init(1, k, new javax.crypto.spec.IvParameterSpec(new byte[16])); byte[] e = c.doFinal("halo dunia, apa kabar?".getBytes());
-            c.init(2, k, new javax.crypto.spec.IvParameterSpec(new byte[16])); eq(new String(c.doFinal(e)), "halo dunia, apa kabar?");
+            c.init(1, k, new javax.crypto.spec.IvParameterSpec(new byte[16])); byte[] e = c.doFinal("halo world, apa news?".getBytes());
+            c.init(2, k, new javax.crypto.spec.IvParameterSpec(new byte[16])); eq(new String(c.doFinal(e)), "halo world, apa news?");
             javax.crypto.Mac m = javax.crypto.Mac.getInstance("HmacSHA256"); m.init(new javax.crypto.spec.SecretKeySpec("key".getBytes(), "x")); eq(hex(m.doFinal("The quick brown fox jumps over the lazy dog".getBytes())).substring(0, 16), "f7bc83f430538424");
         });
         test("zip", () -> {
@@ -302,9 +302,9 @@ public class Suite extends Activity {
             try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(o)) { for (int i = 0; i < 20; i++) { z.putNextEntry(new java.util.zip.ZipEntry("f" + i)); z.write(new byte[5000 + i]); z.closeEntry(); } }
             int n = 0; try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new ByteArrayInputStream(o.toByteArray()))) { while (z.getNextEntry() != null) { eq(all(z).length, 5000 + n); n++; } } eq(n, 20);
             // what an archive and its entries say about themselves
-            File f = new File(getCacheDir(), "kata.zip"); java.util.zip.ZipEntry e = new java.util.zip.ZipEntry("satu"); e.setComment("bagian"); e.setExtra(new byte[] { 1, 90, 2, 0, 7, 8 });
-            try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(f))) { z.setComment("semua \u00e9"); z.putNextEntry(e); z.write(5); z.putNextEntry(new java.util.zip.ZipEntry("dua")); z.closeEntry(); }
-            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) { eq(z.getComment(), "semua \u00e9"); eq(z.getEntry("satu").getComment(), "bagian"); eq(Arrays.toString(z.getEntry("satu").getExtra()), "[1, 90, 2, 0, 7, 8]"); eq(z.getEntry("dua").getComment(), null); eq(z.getEntry("dua").getExtra(), null); } f.delete();
+            File f = new File(getCacheDir(), "word.zip"); java.util.zip.ZipEntry e = new java.util.zip.ZipEntry("one"); e.setComment("split"); e.setExtra(new byte[] { 1, 90, 2, 0, 7, 8 });
+            try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(f))) { z.setComment("all \u00e9"); z.putNextEntry(e); z.write(5); z.putNextEntry(new java.util.zip.ZipEntry("two")); z.closeEntry(); }
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) { eq(z.getComment(), "all \u00e9"); eq(z.getEntry("one").getComment(), "split"); eq(Arrays.toString(z.getEntry("one").getExtra()), "[1, 90, 2, 0, 7, 8]"); eq(z.getEntry("two").getComment(), null); eq(z.getEntry("two").getExtra(), null); } f.delete();
         });
         // Compose asks this way whether a touch belongs to something with round corners
         test("a point in a shape", () -> {
@@ -374,7 +374,7 @@ public class Suite extends Activity {
             for (int t = 0; t < 100 && one.get() + two.get() < 6; t++) Thread.sleep(5);
             eq(one.get(), 3); eq(two.get(), 3); c.release(); a.release(); b.release(); EGL14.eglMakeCurrent(e, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT); h.quit();
         });
-        Cepat.run(this);
+        Fast.run(this);
         Gl.run(this);
         test("sound", () -> {
             int r = 44100, min = android.media.AudioTrack.getMinBufferSize(r, 12, 2); if (min <= 0) throw new AssertionError("buffer of " + min);
@@ -387,19 +387,19 @@ public class Suite extends Activity {
         String port = prop("debug.port");
         if (port.isEmpty()) return;
         String base = "http://10.0.2.2:" + port;
-        test("http get", () -> { HttpURLConnection c = (HttpURLConnection) new URL(base + "/hello").openConnection(); eq(c.getResponseCode(), 200); eq(new String(all(c.getInputStream())), "halo dari server"); });
+        test("http get", () -> { HttpURLConnection c = (HttpURLConnection) new URL(base + "/hello").openConnection(); eq(c.getResponseCode(), 200); eq(new String(all(c.getInputStream())), "halo from server"); });
         test("http post", () -> { HttpURLConnection c = (HttpURLConnection) new URL(base + "/echo").openConnection(); c.setDoOutput(true); byte[] b = new byte[100000]; new Random(1).nextBytes(b); c.getOutputStream().write(b); eq(Arrays.equals(all(c.getInputStream()), b), true); });
         test("http 2 MB x 4", () -> { ExecutorService x = Executors.newFixedThreadPool(4); List<Future<Integer>> l = new ArrayList<>(); for (int i = 0; i < 4; i++) l.add(x.submit(() -> all(new URL(base + "/big").openStream()).length)); for (Future<Integer> f : l) eq(f.get(), 2 << 20); x.shutdown(); });
         test("downloads", () -> {
-            android.app.DownloadManager m = getSystemService(android.app.DownloadManager.class); File f = new File("/sdcard/Download/uji.bin"); f.delete();
+            android.app.DownloadManager m = getSystemService(android.app.DownloadManager.class); File f = new File("/sdcard/Download/test.bin"); f.delete();
             long[] got = { -1 }; CountDownLatch l = new CountDownLatch(1); BroadcastReceiver r = new BroadcastReceiver() { public void onReceive(Context c, Intent i) { got[0] = i.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1); l.countDown(); } };
             registerReceiver(r, new IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE));
-            long id = m.enqueue(new android.app.DownloadManager.Request(android.net.Uri.parse(base + "/big")).setTitle("Uji").setMimeType("application/octet-stream").addRequestHeader("X-Uji", "1").setDestinationInExternalPublicDir("Download", "uji.bin"));
+            long id = m.enqueue(new android.app.DownloadManager.Request(android.net.Uri.parse(base + "/big")).setTitle("Test").setMimeType("application/octet-stream").addRequestHeader("X-Test", "1").setDestinationInExternalPublicDir("Download", "test.bin"));
             eq(l.await(8, TimeUnit.SECONDS), true); eq(got[0], id); unregisterReceiver(r); eq(f.length(), 2L << 20);
-            try (Cursor c = m.query(new android.app.DownloadManager.Query().setFilterById(id).setFilterByStatus(android.app.DownloadManager.STATUS_SUCCESSFUL))) { eq(c.moveToFirst(), true); eq(c.getString(c.getColumnIndexOrThrow("title")), "Uji"); eq(c.getLong(c.getColumnIndexOrThrow("bytes_so_far")), 2L << 20); eq(c.getString(c.getColumnIndexOrThrow("local_uri")), "file:///storage/emulated/0/Download/uji.bin"); }
+            try (Cursor c = m.query(new android.app.DownloadManager.Query().setFilterById(id).setFilterByStatus(android.app.DownloadManager.STATUS_SUCCESSFUL))) { eq(c.moveToFirst(), true); eq(c.getString(c.getColumnIndexOrThrow("title")), "Test"); eq(c.getLong(c.getColumnIndexOrThrow("bytes_so_far")), 2L << 20); eq(c.getString(c.getColumnIndexOrThrow("local_uri")), "file:///storage/emulated/0/Download/test.bin"); }
             android.net.Uri u = m.getUriForDownloadedFile(id); eq(all(getContentResolver().openInputStream(u)).length, 2 << 20); eq(m.getMimeTypeForDownloadedFile(id), "application/octet-stream");
             eq(m.remove(id), 1); eq(f.exists(), false); try (Cursor c = m.query(new android.app.DownloadManager.Query().setFilterById(id))) { eq(c.getCount(), 0); }
-            long bad = m.enqueue(new android.app.DownloadManager.Request(android.net.Uri.parse(base + "/tidak-ada")).setDestinationInExternalFilesDir(this, null, "x")); int st = 0, why = 0;
+            long bad = m.enqueue(new android.app.DownloadManager.Request(android.net.Uri.parse(base + "/not-exists")).setDestinationInExternalFilesDir(this, null, "x")); int st = 0, why = 0;
             for (int i = 0; i < 100 && st != android.app.DownloadManager.STATUS_FAILED; i++) { Thread.sleep(50); try (Cursor c = m.query(new android.app.DownloadManager.Query().setFilterById(bad))) { c.moveToFirst(); st = c.getInt(c.getColumnIndexOrThrow("status")); why = c.getInt(c.getColumnIndexOrThrow("reason")); } }
             eq(st, android.app.DownloadManager.STATUS_FAILED); eq(why, 404); m.remove(bad);
         });
@@ -409,15 +409,15 @@ public class Suite extends Activity {
         test("available", () -> {
             try (Socket s = new Socket("10.0.2.2", Integer.parseInt(port))) {
                 InputStream i = s.getInputStream(); eq(i.available(), 0); s.getOutputStream().write("GET /hello HTTP/1.0\r\n\r\n".getBytes()); long end = System.currentTimeMillis() + 3000; while (i.available() == 0 && System.currentTimeMillis() < end) Thread.sleep(1);
-                StringBuilder b = new StringBuilder(); while (System.currentTimeMillis() < end && !b.toString().endsWith("server")) { byte[] x = new byte[i.available()]; eq(i.read(x), x.length); b.append(new String(x)); if (x.length == 0) Thread.sleep(1); } eq(b.toString().endsWith("halo dari server"), true); eq(i.available(), 0);
+                StringBuilder b = new StringBuilder(); while (System.currentTimeMillis() < end && !b.toString().endsWith("server")) { byte[] x = new byte[i.available()]; eq(i.read(x), x.length); b.append(new String(x)); if (x.length == 0) Thread.sleep(1); } eq(b.toString().endsWith("halo from server"), true); eq(i.available(), 0);
             }
-            File f = new File(getCacheDir(), "sisa"); try (FileOutputStream o = new FileOutputStream(f)) { o.write(new byte[10]); } try (FileInputStream i = new FileInputStream(f)) { eq(i.available(), 10); i.read(new byte[4]); eq(i.available(), 6); } f.delete();
+            File f = new File(getCacheDir(), "rest"); try (FileOutputStream o = new FileOutputStream(f)) { o.write(new byte[10]); } try (FileInputStream i = new FileInputStream(f)) { eq(i.available(), 10); i.read(new byte[4]); eq(i.available(), 6); } f.delete();
         });
         test("selector", () -> {
             Selector q = Selector.open(); SocketChannel c = SocketChannel.open(); c.configureBlocking(false); byte[] ask = "GET /hello HTTP/1.0\r\n\r\n".getBytes(); boolean now = c.connect(new InetSocketAddress("10.0.2.2", Integer.parseInt(port))); if (now) c.write(ByteBuffer.wrap(ask)); c.register(q, now ? SelectionKey.OP_READ : SelectionKey.OP_CONNECT);
             StringBuilder s = new StringBuilder(); long end = System.currentTimeMillis() + 3000;
             while (System.currentTimeMillis() < end && !s.toString().endsWith("server")) { q.select(500); for (Iterator<SelectionKey> i = q.selectedKeys().iterator(); i.hasNext();) { SelectionKey k = i.next(); i.remove(); if (k.isConnectable()) { c.finishConnect(); c.write(ByteBuffer.wrap(ask)); k.interestOps(SelectionKey.OP_READ); } else if (k.isReadable()) { ByteBuffer b = ByteBuffer.allocate(4096); int n = c.read(b); if (n < 0) end = 0; else s.append(new String(b.array(), 0, n)); } } }
-            c.close(); q.close(); eq(s.substring(Math.max(0, s.length() - 16)), "halo dari server");
+            c.close(); q.close(); eq(s.substring(Math.max(0, s.length() - 16)), "halo from server");
             // what the system refuses is an IOException, which apps catch
             try (SocketChannel d = SocketChannel.open()) { d.connect(new InetSocketAddress("127.0.0.1", 1)); eq(1, 2); } catch (ConnectException e) { eq(e.getMessage(), "Connection refused"); }
             try (SocketChannel d = SocketChannel.open(new InetSocketAddress("10.0.2.2", Integer.parseInt(port)))) {
@@ -459,9 +459,9 @@ public class Suite extends Activity {
                 a.send(ByteBuffer.wrap("ping".getBytes()), far); b.send(ByteBuffer.wrap("ping".getBytes()), far); InetSocketAddress to = new InetSocketAddress("127.0.0.1", b.socket().getLocalPort());
                 c.connect(new InetSocketAddress("127.0.0.1", a.socket().getLocalPort())); c.disconnect(); eq(c.isConnected(), false);
                 // somebody else can answer now
-                eq(c.send(ByteBuffer.wrap("satu".getBytes()), to), 4); c.configureBlocking(false); b.configureBlocking(false); SocketAddress who = heard(b, "satu"); eq(b.send(ByteBuffer.wrap("dua".getBytes()), who), 3); eq(heard(c, "dua"), to);
+                eq(c.send(ByteBuffer.wrap("one".getBytes()), to), 4); c.configureBlocking(false); b.configureBlocking(false); SocketAddress who = heard(b, "one"); eq(b.send(ByteBuffer.wrap("two".getBytes()), who), 3); eq(heard(c, "two"), to);
                 // and it can belong to another one
-                c.connect(to); eq(c.write(ByteBuffer.wrap("tiga".getBytes())), 4); eq(heard(b, "tiga") != null, true);
+                c.connect(to); eq(c.write(ByteBuffer.wrap("three".getBytes())), 4); eq(heard(b, "three") != null, true);
             }
         });
         test("datagram", () -> { DatagramSocket s = new DatagramSocket(); s.setSoTimeout(1000); byte[] b = "ping".getBytes(); s.send(new DatagramPacket(b, 4, InetAddress.getByName("10.0.2.2"), Integer.parseInt(port))); DatagramPacket p = new DatagramPacket(new byte[100], 100); s.receive(p); eq(new String(p.getData(), 0, p.getLength()), "pong ping"); eq(p.getPort(), Integer.parseInt(port)); s.close(); });
@@ -496,7 +496,7 @@ public class Suite extends Activity {
             android.util.Log.i("Suite", "the name server: " + got);
         });
         test("channels with several buffers at once", () -> {
-            File f = new File(getFilesDir(), "banyak"); ByteBuffer[] in = new ByteBuffer[40], out = new ByteBuffer[40]; for (int i = 0; i < 40; i++) { in[i] = ByteBuffer.allocateDirect(i * 100); while (in[i].hasRemaining()) in[i].put((byte) (i * 7 + in[i].position())); in[i].flip(); out[i] = i % 2 == 0 ? ByteBuffer.allocate(i * 100) : ByteBuffer.allocateDirect(i * 100); }
+            File f = new File(getFilesDir(), "many"); ByteBuffer[] in = new ByteBuffer[40], out = new ByteBuffer[40]; for (int i = 0; i < 40; i++) { in[i] = ByteBuffer.allocateDirect(i * 100); while (in[i].hasRemaining()) in[i].put((byte) (i * 7 + in[i].position())); in[i].flip(); out[i] = i % 2 == 0 ? ByteBuffer.allocate(i * 100) : ByteBuffer.allocateDirect(i * 100); }
             try (FileOutputStream o = new FileOutputStream(f); FileInputStream i = new FileInputStream(f)) { eq(o.getChannel().write(in), 78000L); eq(i.getChannel().read(out), 78000L); eq(i.getChannel().read(new ByteBuffer[] { ByteBuffer.allocate(5) }), -1L); }
             for (int i = 0; i < 40; i++) { in[i].flip(); out[i].flip(); eq(out[i], in[i]); in[i].rewind(); out[i].clear(); }
             java.nio.channels.Pipe p = java.nio.channels.Pipe.open(); eq(p.sink().write(in, 0, 20), 19000L); p.sink().close(); eq(p.source().read(out, 0, 30), 19000L); eq(p.source().read(out, 0, 30), -1L); eq(out[19].flip(), in[19].rewind()); f.delete();

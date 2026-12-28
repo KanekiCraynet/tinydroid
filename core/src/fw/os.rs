@@ -649,7 +649,7 @@ pub fn register(n: &mut Nats) {
     n.n("nativeDispose", |vm, a| { let (l, g) = vm.ext.fw.receivers[a.j(0) as usize]; if g != 0 { vm.ext.fw.loopers[l as usize].timers.retain(|t| t.1 != g); vm.drop_global(g); vm.ext.fw.receivers[a.j(0) as usize].1 = 0; } Ok(0) });
     n.n("nativeScheduleVsync", |vm, a| { schedule_vsync(vm, a.j(0) as u32); Ok(0) });
 
-    // the time between two beats as it is, whatever the app is told about the screen (Setelan.hz)
+    // the time between two beats as it is, whatever the app is told about the screen (Prefs.hz)
     n.class("Landroid/view/Choreographer;");
     n.n("getRefreshRate()F", |vm, _| Ok((super::pulse::speed(vm) as f32).to_bits() as u64));
 
