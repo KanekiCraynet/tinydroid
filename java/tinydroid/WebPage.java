@@ -1,3 +1,4 @@
+// Modifications in this fork: Copyright (C) 2026 Dzakri Phalosa Nugroho, AGPL-3.0-only (see LICENSING.md). Upstream portions remain Apache-2.0, Copyright The Tinydroid Authors.
 package tinydroid;
 
 import android.content.Context;
@@ -56,6 +57,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         see(x);
     }
     private void see(boolean x) {
+        if (x && url != null && oauth(url)) hand(url, false);
         if (x && n == 0 && (want != null || url != null) && !broken) begin();
         if (x == seen) return;
         seen = x;
@@ -244,6 +246,9 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     // ---- loading ----
     private void load(Load w) {
         if (w.url == null) return;
+        // OAuth / sign-in must not run in an embedded WebView (Google secure-browser
+        // policy, RFC 8252 external user-agent): hand it to the real browser instead.
+        if (w.data == null && oauth(w.url)) { handed = null; outside(w.url); return; }
         want = w; url = w.url; first = w.url; broken = broken && !WebEngine.able(); title = "";
         if (ready && frame != null) go(); else if (!ready) { if (n == 0 && !WebEngine.able()) { none(); return; } look(false); v.invalidate(); }
     }
@@ -252,6 +257,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void go() {
         Load w = want;
         if (w == null) return;
+        if (w.data == null && oauth(w.url)) { want = null; outside(w.url); return; }
         want = null;
         mine = w; ours = true;
         if (paper >>> 24 < 255) paper();
@@ -267,6 +273,46 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         say("Page.navigate", o("url", u), r -> { String e = r.optString("errorText", null); if (e != null && !e.contains("ERR_ABORTED")) failed = e; if (e != null && e.contains("ERR_ABORTED")) stopped(); if (r.has("error")) { Log.w("tinydroid", "web: " + to + ": " + r.optJSONObject("error").optString("message")); error(to, "net::ERR_INVALID_URL", true); stopped(); } });
     }
     private static boolean web(String u) { return u != null && (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://")); }
+    /** An authorization endpoint that belongs in the user's browser, not in an app WebView. */
+    static boolean oauth(String u) {
+        if (u == null) return false;
+        Uri a = Uri.parse(u);
+        String scheme = a.getScheme(), host = a.getHost(), path = a.getPath();
+        if (host == null || path == null || !("https".equals(scheme) || "http".equals(scheme))) return false;
+        host = host.toLowerCase(Locale.ROOT);
+        if (host.equals("accounts.google.com"))
+            return path.startsWith("/EmbeddedSetup") || path.startsWith("/embedded/") || path.startsWith("/o/oauth2/")
+                || path.startsWith("/signin/oauth") || path.equals("/ServiceLogin");
+        String q = a.getEncodedQuery();
+        return q != null && q.contains("client_id=") && q.contains("response_type=")
+            && (path.endsWith("/oauth/authorize") || path.endsWith("/oauth2/authorize")
+                || path.endsWith("/oauth2/v2/auth") || path.endsWith("/authorize"));
+    }
+    private String handed; private long handedAt;
+    /** Open an authorization page in the real browser (serve client / host), once per page. */
+    private void hand(String u, boolean force) {
+        long now = SystemClock.uptimeMillis();
+        if (u.equals(handed) && now - handedAt < 10000) return; // same window both paths: a retry after it reopens the browser
+        handed = u; handedAt = now;
+        Uri a = Uri.parse(u);
+        Log.i("tinydroid", "web: oauth outside " + a.getHost() + a.getPath());
+        try { v.getContext().startActivity(new Intent(Intent.ACTION_VIEW, a).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Exception e) { Sys.host("url " + u); }
+    }
+    /** The WebView keeps an honest placeholder; the sign-in itself happens outside. */
+    private void outside(String u) {
+        if (v.isAttachedToWindow() && v.isShown()) hand(u, false);
+        String href = u.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;");
+        Load w = new Load();
+        w.url = u; w.base = u; w.keep = u; w.type = "text/html;charset=utf-8";
+        w.data = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
+            + "<body style='font-family:sans-serif;margin:48px 28px;color:#17233d;line-height:1.5'>"
+            + "<h2>Sign-in opens in your browser</h2>"
+            + "<p>For your security, sign-in pages do not load inside apps. "
+            + "Continue in the browser window that opened, then return here.</p>"
+            + "<p><a href=\"" + href + "\" style='display:inline-block;padding:12px 22px;background:#1f57c3;color:#fff;border-radius:24px;text-decoration:none'>Open sign-in page</a></p></body>";
+        load(w);
+    }
     public void loadUrl(String u) { loadUrl(u, null); }
     public void loadUrl(String u, Map<String, String> h) {
         if (u == null) return;
@@ -436,7 +482,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         if (doc && !red && w != null && w.data != null && (u.equals(w.base) || same(u, w.base))) { mine = null; serve(id, 200, "OK", w.type, null, w.data.getBytes()); return; }
         // somebody goes back to what was given as text
         Load g = main && !red && !m.equals("POST") ? given.get(u) : null;
-        if (g != null && (ours || q.optBoolean("isSameSite"))) { serve(id, 200, "OK", g.type, null, g.data.getBytes()); return; }
+        if (g != null && !oauth(u) && (ours || q.optBoolean("isSameSite"))) { serve(id, 200, "OK", g.type, null, g.data.getBytes()); return; } // oauth placeholder is served via mine above; a later navigation to it hands outside
+        if (main && oauth(u)) { fail(id, "Aborted"); hand(u, true); return; }
         if (u.startsWith("file:")) { file(id, u); return; }
         if (every && !(main && w == null && !ours)) { through(id, u, m, main, red, q, w); return; }
         if (main && !m.equals("POST") && (!ours || red)) {
