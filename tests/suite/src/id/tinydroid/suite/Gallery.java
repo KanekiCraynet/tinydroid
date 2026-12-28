@@ -107,10 +107,10 @@ final class Gallery {
             Bundle in = args("relative_path='Download/Gallery/'", ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "_display_name");
             clean(c, "Download/Gallery");
             for (int i = 0; i < 3; i++) { u[i] = c.insert(dl, values("_display_name", "unduh" + i + ".txt", "mime_type", "text/plain", "relative_path", "Download/Gallery", "is_pending", 1, "_size", 100 + i)); eq(get(c, u[i], "_size"), "" + (100 + i)); }
-            for (int i = 2; i >= 0; i--) try (OutputStream o = c.openOutputStream(u[i])) { o.write(("fill" + "!!".substring(0, i)).getBytes()); }
+            for (int i = 2; i >= 0; i--) try (OutputStream o = c.openOutputStream(u[i])) { o.write(("pad" + "!!".substring(0, i)).getBytes()); }
             // finished in another order than begun
             for (int i : new int[] { 1, 0, 2 }) eq(c.update(u[i], values("is_pending", 0), null, null), 1);
-            for (int i = 0; i < 3; i++) { eq(get(c, u[i], "_display_name"), "unduh" + i + ".txt"); eq(get(c, u[i], "_size"), "" + (3 + i)); try (InputStream f = c.openInputStream(u[i])) { eq(new String(Suite.all(f)), "fill" + "!!".substring(0, i)); } }
+            for (int i = 0; i < 3; i++) { eq(get(c, u[i], "_display_name"), "unduh" + i + ".txt"); eq(get(c, u[i], "_size"), "" + (3 + i)); try (InputStream f = c.openInputStream(u[i])) { eq(new String(Suite.all(f)), "pad" + "!!".substring(0, i)); } }
             try (Cursor q = c.query(u[1], null, null, null)) { eq(q.getCount(), 1); }
             eq(c.delete(u[1], null, null), 1); eq(names(c, dl, in), "unduh0.txt unduh2.txt"); eq(new File("/sdcard/Download/Gallery").list().length, 2);
             clean(c, "Download/Gallery");
@@ -176,12 +176,12 @@ final class Gallery {
         s.test("media: sounds and lists of them", () -> {
             clean(c, "Music/Gallery"); File m = new File("/sdcard/Music/Gallery");
             for (String n : new String[] { "one.mp3", "two.mp3", "three.mp3" }) write(new File(m, n), "not sound " + n);
-            long[] id = new long[3]; try (Cursor q = c.query(AU, new String[] { "_id", "title", "artist", "album", "is_music", "album_id" }, "relative_path='Music/Gallery/'", null, "title")) { eq(q.getCount(), 3); for (int i = 0; q.moveToNext(); i++) id[i] = q.getLong(0); q.moveToFirst(); eq(q.getString(1), "two"); eq(q.getString(2), "<unknown>"); eq(q.getString(3), "Gallery"); eq(q.getInt(4), 1); String al = q.getString(5); try (Cursor a = c.query(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, new String[] { "album", "numsongs" }, "_id=" + al, null, null)) { a.moveToFirst(); eq(a.getString(0), "Gallery"); eq(a.getInt(1), 3); } }
+            long[] id = new long[3]; try (Cursor q = c.query(AU, new String[] { "_id", "title", "artist", "album", "is_music", "album_id" }, "relative_path='Music/Gallery/'", null, "title")) { eq(q.getCount(), 3); for (int i = 0; q.moveToNext(); i++) id[i] = q.getLong(0); q.moveToFirst(); eq(q.getString(1), "one"); eq(q.getString(2), "<unknown>"); eq(q.getString(3), "Gallery"); eq(q.getInt(4), 1); String al = q.getString(5); try (Cursor a = c.query(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, new String[] { "album", "numsongs" }, "_id=" + al, null, null)) { a.moveToFirst(); eq(a.getString(0), "Gallery"); eq(a.getInt(1), 3); } }
             Uri p = c.insert(MediaStore.Audio.Playlists.EXTERNAL_CONTENT_URI, values("name", "List", "relative_path", "Music/Gallery")); eq(get(c, p, "name"), "List"); File f = new File(get(c, p, "_data")); eq(f.exists(), true);
             Uri in = MediaStore.Audio.Playlists.Members.getContentUri("external", Long.parseLong(p.getLastPathSegment()));
             for (int i = 0; i < 3; i++) eq(c.insert(in, values("audio_id", "" + id[i])) != null, true); eq(MediaStore.Audio.Playlists.Members.moveItem(c, Long.parseLong(p.getLastPathSegment()), 1, 3), true);
-            try (Cursor q = c.query(in, new String[] { "audio_id", "play_order", "title" }, null, null)) { eq(q.getCount(), 3); q.moveToFirst(); eq(q.getLong(0), id[1]); eq(q.getInt(1), 1); eq(q.getString(2), "one"); q.moveToLast(); eq(q.getString(2), "two"); }
-            eq(c.delete(in, "audio_id=" + id[1], null), 1); eq(new String(Suite.all(new FileInputStream(f))), "#EXTM3U\ntiga.mp3\ndua.mp3\n");
+            try (Cursor q = c.query(in, new String[] { "audio_id", "play_order", "title" }, null, null)) { eq(q.getCount(), 3); q.moveToFirst(); eq(q.getLong(0), id[1]); eq(q.getInt(1), 1); eq(q.getString(2), "three"); q.moveToLast(); eq(q.getString(2), "one"); }
+            eq(c.delete(in, "audio_id=" + id[1], null), 1); eq(new String(Suite.all(new FileInputStream(f))), "#EXTM3U\ntwo.mp3\none.mp3\n");
             write(f, "#EXTM3U\n" + new File(m, "one.mp3") + "\n"); try (Cursor q = c.query(in, new String[] { "title" }, null, null)) { eq(q.getCount(), 1); q.moveToFirst(); eq(q.getString(0), "one"); }
             fails(UnsupportedOperationException.class, "cannot be directly modified", () -> c.delete(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, null, null));
             clean(c, "Music/Gallery");

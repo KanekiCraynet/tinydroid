@@ -205,7 +205,7 @@ class Other {
             for (String o : new String[] { "-P", "-S", "-p" }) eq(run("logcat", o, "4321")[0], "0");
             // (lines are kept from the first time that somebody asks for them)
             run("logcat", "-d"); android.util.Log.i("Shape", "one"); int u = android.os.Process.myUid();
-            for (String[] w : new String[][] { { "epoch,uid", " *[0-9]{10}\\.[0-9]{3} " + u + " +4321 +[0-9]+ I Shape  : one" }, { "brief uid", "I/Shape  \\(" + u + ": 4321\\): one" }, { "year,usec,zone", "20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8}\\.[0-9]{6} [+-][0-9]{4} +4321 .*: one" } }) {
+            for (String[] w : new String[][] { { "epoch,uid", " *[0-9]{10}\\.[0-9]{3} " + u + " +4321 +[0-9]+ I Shape   : one" }, { "brief uid", "I/Shape   \\(" + u + ": 4321\\): one" }, { "year,usec,zone", "20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8}\\.[0-9]{6} [+-][0-9]{4} +4321 .*: one" } }) {
                 String[] r = run("logcat", "-d", "-v", w[0], "-s", "Shape"); String[] l = r[1].split("\n"); eq(l[l.length - 1].matches(w[1]) ? "" : l[l.length - 1], "");
             }
         });
