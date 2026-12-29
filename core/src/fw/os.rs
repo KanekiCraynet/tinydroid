@@ -421,9 +421,21 @@ pub fn register(n: &mut Nats) {
     n.n("nativeThread", crate::a64::proc::native_thread);
     n.n("loader", |vm, a| { let l = crate::natives::lang::loader_id(vm, a.r(0)); vm.ext.fw.app_loader = l; Ok(0) });
     n.n("certs", |vm, a| {
-        // {scheme as one byte, certificate, ...}
+        // {scheme as one byte, certificate, ...}, verified: install decisions
         let p = vm.str_get(a.r(0));
         let (k, v) = match crate::zip::Zip::open(vm, &p).and_then(|z| crate::certs::read(&z)) { Some(x) => x, None => return Ok(0) };
+        let c = vm.k.prims[Vm::prim_index(b'B')];
+        let c = vm.array_of(c);
+        let c = vm.array_of(c);
+        let mut r = vec![vm.arr_bytes(&[k as u8])];
+        for x in v { r.push(vm.arr_bytes(&x)); }
+        Ok(vm.arr_refs(c, &r) as u64)
+    });
+    n.n("reportedCerts", |vm, a| {
+        // {scheme as one byte, certificate, ...} as stated, unverified:
+        // signature reporting for an app that is already installed
+        let p = vm.str_get(a.r(0));
+        let (k, v) = match crate::zip::Zip::open(vm, &p).and_then(|z| crate::certs::reported(&z)) { Some(x) => x, None => return Ok(0) };
         let c = vm.k.prims[Vm::prim_index(b'B')];
         let c = vm.array_of(c);
         let c = vm.array_of(c);

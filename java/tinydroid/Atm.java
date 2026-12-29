@@ -581,7 +581,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             if (!single && info.launchMode == ActivityInfo.LAUNCH_MULTIPLE && (f & Intent.FLAG_ACTIVITY_SINGLE_TOP) == 0) { old.finishing = true; settle(old, true); if (old != resumed) destroy(old); }
             else {
                 ClientTransaction x = tx(old);
-                if (incoming != null && incoming[1] != null && (incoming[6].isEmpty() || incoming[6].equals(info.name))) { settle(old, true); old.callFile = incoming[0]; old.callPkg = incoming[1]; old.callCls = incoming[2]; old.callReq = Integer.parseInt(incoming[3]); old.callWho = incoming[4]; old.callToken = incoming[5]; incoming = null; }
+                if (incoming != null && incoming[1] != null && (incoming[6].isEmpty() || incoming[6].equals(info.name))) { settleCaller(old); old.callFile = incoming[0]; old.callPkg = incoming[1]; old.callCls = incoming[2]; old.callReq = Integer.parseInt(incoming[3]); old.callWho = incoming[4]; old.callToken = incoming[5]; incoming = null; }
                 x.addCallback(NewIntentItem.obtain(Collections.singletonList(new ReferrerIntent(i, incoming != null ? incoming[1] : info.packageName)), old == resumed));
                 old.intent = i;
                 send(x);
@@ -797,6 +797,10 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     /** Answer whoever waits for this activity with RESULT_CANCELED, in this app (`inApp`) and across apps. Returns the caller file to reopen, or null; with several caller apps only one can be reopened, the other return files wait for their app to be opened again. */
     private String settle(Act a, boolean inApp) {
         if (inApp && a.to != null) { result(a.to, a.req, 0, null, a.who); a.to = null; }
+        return settleCaller(a);
+    }
+    /** Answer only the previous cross-app caller. Reusing an activity for a new cross-app request must not cancel the in-app result somebody still waits for from it: that activity lives on and answers when it finishes. */
+    private String settleCaller(Act a) {
         if (a.callFile != null && a.callReq >= 0) {
             if (writeReturn(a, 0, null) || writeReturn(a, 0, null)) { String f = a.callFile; a.callFile = null; return f; }
             Log.w("tinydroid", "cross-app result not stored");

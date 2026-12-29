@@ -51,7 +51,7 @@ final class News {
             try { m.getPermissionGroupInfo("id.not.EXISTS", 0); throw new AssertionError("a group"); } catch (PackageManager.NameNotFoundException e) { }
         });
         s.test("signed the old way", () -> {
-            // an APK that has only the signature of Android before 7: app stores and updaters look who made it
+            // an APK signed the old way as well as the new (v1+v2, so the installer accepts it too; the resource name is older than that): app stores and updaters look who made it
             File f = new File(s.getCacheDir(), "old.apk"); byte[] b; try (InputStream i = s.getResources().openRawResource(R.raw.signed_v1)) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] t = new byte[4096]; for (int n; (n = i.read(t)) > 0;) o.write(t, 0, n); b = o.toByteArray(); }
             try (FileOutputStream o = new FileOutputStream(f)) { o.write(b); } PackageInfo p = s.getPackageManager().getPackageArchiveInfo(f.getPath(), PackageManager.GET_SIGNATURES); eq(p.packageName + p.versionCode, "id.tinydroid.old7"); eq(p.signatures.length, 1);
             java.security.cert.X509Certificate c = (java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(p.signatures[0].toByteArray())); eq(c.getSubjectDN().getName(), "CN=Tinydroid Old Test");

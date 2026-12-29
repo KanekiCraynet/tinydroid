@@ -48,7 +48,10 @@ impl Client {
         let h = raw(&self.s);
         // What has not been understood yet stays bounded; the rest waits
         // in the socket until pump() has taken the messages out of inp.
-        while self.inp.len() <= MAX_MESSAGE { match sock::recv(h, &mut b, false) { Ok((0, _)) => return false, Ok((n, _)) => self.inp.extend_from_slice(&b[..n]), Err(11) => break, Err(4) => {} Err(_) => return false } }
+        // The bound leaves room for a frame header and mask (14 bytes)
+        // around a message of exactly MAX_MESSAGE, or that frame could
+        // never finish arriving and the connection would wedge on it.
+        while self.inp.len() <= MAX_MESSAGE + 14 { match sock::recv(h, &mut b, false) { Ok((0, _)) => return false, Ok((n, _)) => self.inp.extend_from_slice(&b[..n]), Err(11) => break, Err(4) => {} Err(_) => return false } }
         while !self.out.is_empty() { match sock::send(h, &self.out) { Ok(0) => return false, Ok(n) => { self.out.drain(..n); } Err(11) => break, Err(4) => {} Err(_) => return false } }
         true
     }
@@ -248,6 +251,26 @@ mod tests {
         assert_eq!(c.next(), Ok(Some((9, vec![]))));
         assert_eq!(c.next(), Ok(Some((1, b"hello world".to_vec()))));
         assert_eq!(c.next(), Ok(None));
+    }
+    #[test]
+    fn exactly_max_frame_arrives() {
+        // A message of exactly MAX_MESSAGE, framed: flow() must let the
+        // whole frame in (payload plus 14 header/mask bytes), and
+        // next() must then hand the message over.
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut peer = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (s, _) = l.accept().unwrap();
+        let mut c = Client::new(s, true);
+        let payload = vec![b'y'; MAX_MESSAGE];
+        let framed = frame(true, 1, &payload);
+        assert_eq!(framed.len(), MAX_MESSAGE + 14);
+        let writer = std::thread::spawn(move || { peer.write_all(&framed).unwrap(); peer });
+        while c.inp.len() < MAX_MESSAGE + 14 {
+            assert!(c.flow());
+            if c.inp.len() < MAX_MESSAGE + 14 { std::thread::sleep(std::time::Duration::from_millis(1)); }
+        }
+        assert_eq!(c.next(), Ok(Some((1, payload))));
+        drop(writer.join().unwrap());
     }
     #[test]
     fn wedges_become_closes() {

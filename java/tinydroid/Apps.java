@@ -171,7 +171,11 @@ public final class Apps {
                     Long again = stamp == null ? null : retry.get(stamp);
                     if (again != null && again > System.currentTimeMillis()) { unknown.put(stamp, f); continue; }
                     String name = stamp == null ? null : names.get(stamp);
-                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) { names.put(stamp, name); retry.remove(stamp); } unknown.remove(stamp != null ? stamp : "\0" + f); }
+                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) { names.put(stamp, name); retry.remove(stamp); unknown.remove(stamp); }
+                    // Without a stamp this parse cannot be shown to be the file an
+                    // unresolved entry is about, so that entry stands: clearing it
+                    // by path could clear a real-stamp entry for different bytes.
+                    }
                     // A failure may be the file (damaged) or the moment (out of
                     // memory, a transient read error wrapped as a parse failure):
                     // the exception does not reliably say which, so nothing is
@@ -238,6 +242,20 @@ public final class Apps {
     /** An APK or a folder of them (`Bundles.order`) that was checked gets its place among the apps, that of an older version if there is one. `from`: the app that brought it */
     static App place(File apk, String pkg, String from) { synchronized (placing) { return placeOne(apk, pkg, from); } }
     private static boolean moveAside(File a, File b) { return !a.exists() || Store.move(a, b); }
+    /** Staged parts go back where they came from: staging moved the source, so deleting the stage on failure would destroy the only copy. What cannot go back stays staged for a retry, and is logged, never silently deleted. */
+    private static void unstage(File apk, File stage, boolean parts) {
+        boolean ok = true;
+        if (parts) { File[] f = stage.listFiles(); if (f != null) for (File x : f) { File back = new File(apk, x.getName()); if (!back.exists() && !Store.move(x, back)) ok = false; } }
+        else if (stage.exists() && !apk.exists() && !Store.move(stage, apk)) ok = false;
+        if (ok) rm(stage); else android.util.Log.e("tinydroid", "staged app could not go back to " + apk + "; kept at " + stage);
+    }
+    /** A backup goes back, checked and retried once. Failure keeps the backup where it is and says so: the old app must not silently be missing. */
+    private static boolean restore(File bak, File dest, String what) {
+        if (!bak.exists()) return true;
+        if (Store.move(bak, dest) || Store.move(bak, dest)) return true;
+        android.util.Log.e("tinydroid", "cannot restore " + what + " from " + bak + " to " + dest + "; backup kept");
+        return false;
+    }
     private static App placeOne(File apk, String pkg, String from) {
         App old = find(pkg);
         boolean parts = apk.isDirectory();
@@ -278,12 +296,12 @@ public final class Apps {
         boolean staged;
         if (parts) { stage.mkdirs(); staged = true; for (String x : Bundles.parts(apk.getPath())) { File f = new File(x); if (!Store.move(f, new File(stage, f.getName()))) { staged = false; break; } } }
         else staged = Store.move(apk, stage);
-        if (!staged) { rm(stage); return null; }
+        if (!staged) { unstage(apk, stage, parts); return null; }
         try {
             PackageParser.Package p = new PackageParser().parsePackage(stage, 0);
             if (!pkg.equals(p.packageName)) throw new IOException(pkg + " is " + p.packageName);
             face(new App(), p, stage.getPath());
-        } catch (Throwable e) { android.util.Log.w("tinydroid", "cannot install " + apk, e); rm(stage); return null; }
+        } catch (Throwable e) { android.util.Log.w("tinydroid", "cannot install " + apk, e); unstage(apk, stage, parts); return null; }
         // The old app waits aside, whole, until the new one is known good.
         File bakState = new File(state(pkg).getPath() + tag), bakLib = new File("/data/app-lib/" + pkg + tag), bakFile = new File(Bundles.IN, tag + "-old");
         java.util.Map<String, byte[]> record = new java.util.HashMap<>();
@@ -291,25 +309,46 @@ public final class Apps {
             File f = new File(DIR, key(old.file) + ext);
             try { if (f.exists()) record.put(ext, java.nio.file.Files.readAllBytes(f.toPath())); } catch (IOException e) { }
         }
-        boolean backed = old == null || moveAside(state(pkg), bakState) && moveAside(new File("/data/app-lib/" + pkg), bakLib) && Store.move(new File(old.file), bakFile);
+        boolean toThere = to.exists();
+        boolean stateAside = old == null || moveAside(state(pkg), bakState);
+        boolean libAside = old == null || moveAside(new File("/data/app-lib/" + pkg), bakLib);
+        boolean fileAside = old == null || Store.move(new File(old.file), bakFile);
+        boolean backed = stateAside && libAside && fileAside;
         boolean moved = false;
+        java.util.List<File> inPlace = new ArrayList<>();
         if (backed) {
             // one by one: Windows does not rename a folder as long as somebody reads one of the files in it
-            if (parts) { to.mkdirs(); moved = true; for (String x : Bundles.parts(stage.getPath())) { File f = new File(x); if (!Store.move(f, new File(to, f.getName()))) { moved = false; break; } } }
+            if (parts) { to.mkdirs(); moved = true; for (String x : Bundles.parts(stage.getPath())) { File f = new File(x); if (!Store.move(f, new File(to, f.getName()))) { moved = false; break; } inPlace.add(new File(to, f.getName())); } }
             else moved = Store.move(stage, to);
             if (moved) to.setLastModified(System.currentTimeMillis());
         }
         App a = moved ? add(to.getPath()) : null;
         if (a == null) {
-            rm(to); rm(stage);
+            // Only what this attempt displaced may be deleted. When the
+            // backup move failed, the working old app may still be at
+            // `to`, and rm(to) would delete it; when `to` was already
+            // there and is not the old app's place, it is not ours either.
+            boolean ours = backed && (!toThere || old != null && old.file.equals(to.getPath()));
+            if (!moved) {
+                for (File x : inPlace) Store.move(x, new File(stage, x.getName()));
+                if (ours) rm(to);
+                unstage(apk, stage, parts);
+            } else {
+                if (ours) rm(to);
+                rm(stage);
+            }
             if (old != null) {
-                if (bakFile.exists()) Store.move(bakFile, new File(old.file));
-                moveAside(bakState, state(pkg));
-                moveAside(bakLib, new File("/data/app-lib/" + pkg));
+                boolean back = true;
+                if (fileAside) back &= restore(bakFile, new File(old.file), "app " + pkg);
+                if (stateAside) back &= restore(bakState, state(pkg), "state of " + pkg);
+                if (libAside) back &= restore(bakLib, new File("/data/app-lib/" + pkg), "libraries of " + pkg);
                 for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
                     File f = new File(DIR, key(old.file) + ext);
-                    if (record.containsKey(ext)) write(f, record.get(ext)); else f.delete();
+                    if (record.containsKey(ext)) { if (!write(f, record.get(ext))) android.util.Log.e("tinydroid", "cannot restore record " + f); } else f.delete();
                 }
+                // Not back whole: no later install may assume this package
+                // is absent while its backup waits to be restored.
+                if (!back) unknown.put("\0" + old.file, old.file);
             }
             return null;
         }
@@ -396,6 +435,12 @@ public final class Apps {
             // (before its name: should that be another language by then, the app is asked once more)
             String in = tongues();
             Bitmap b = face(a, p, file);
+            // The duplicate below is removed only for a signer that
+            // matches. arrive() judges that, but it is skipped when a
+            // record of this file's size is already known, so a
+            // same-size replacement must be judged here too, before
+            // the duplicate, its state, or its record is touched.
+            if (file.startsWith("/data/app/") && !lent(f)) for (App dup : list()) if (dup.pkg.equals(a.pkg) && !dup.file.equals(file) && other(file, dup)) { Sys.host("toast 6000 " + tr("Not installed. {0}", tr("Its signature doesn't match the {0} that is already installed.", dup.label))); rm(f); return null; }
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             b.compress(Bitmap.CompressFormat.PNG, 100, o);
             b.recycle();

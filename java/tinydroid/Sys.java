@@ -61,8 +61,10 @@ public final class Sys {
     static native void libs(String apk, String dir, String stay);
     /** The names of the libraries in these APKs, with a colon between them. */
     static native String[] libs(String apks);
-    /** Who signed an APK, verified against its contents: {{scheme}, certificate, ...}, or null when that cannot be proven. */
+    /** Who signed an APK, verified against its contents: {{scheme}, certificate, ...}, or null when that cannot be proven. Install and update decisions use this and fail closed. */
     static native byte[][] certs(String apk);
+    /** Who an already-installed APK says signed it, unverified and without hashing the whole file: {{scheme}, certificate, ...}, or null when it states none. Signature reporting only, never an install decision. */
+    static native byte[][] reportedCerts(String apk);
     /** Which app this process is for, and its APK */
     static native void setPackage(String name, String apk);
     /** May a program (a test, a shell) use the app in front? Null, or a line that says why not: core/src/robot.rs */

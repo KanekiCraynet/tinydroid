@@ -100,9 +100,12 @@ public abstract class Pm extends IPackageManager.Stub {
     private static boolean wants(ArrayList<String> l) { return l != null && l.contains(HTTP); }
     public String[] getSystemSharedLibraryNames() { return new String[] { HTTP }; }
     static void sign(PackageParser.Package p, String path) {
-        byte[][] c = Sys.certs(Bundles.base(path));
-        if (c == null) return;
-        Signature[] s = new Signature[c.length - 1];
+        // Reporting, not deciding: an installed app's stated signer,
+        // v1-only and system apps included, without hashing the whole
+        // APK at every boot. Whether an APK may come in, or replace
+        // one that is there, is judged on Sys.certs elsewhere.
+        byte[][] c = Sys.reportedCerts(Bundles.base(path));
+        Signature[] s = new Signature[c == null ? 0 : c.length - 1];
         for (int i = 0; i < s.length; i++) s[i] = new Signature(c[i + 1]);
         // microG asks for FAKE_PACKAGE_SIGNATURE and names the certificate it
         // stands in for in fake-signature meta-data; a ROM that allows it
@@ -125,7 +128,8 @@ public abstract class Pm extends IPackageManager.Stub {
                 if (hex != null && !hex.isEmpty()) s = new Signature[] { new Signature(hex) };
             }
         } catch (Throwable e) { android.util.Log.w("tinydroid", "fake-signature of " + p.packageName, e); }
-        p.mSigningDetails = new PackageParser.SigningDetails(s, c[0][0], null, null);
+        if (s.length == 0) return;
+        p.mSigningDetails = new PackageParser.SigningDetails(s, c == null ? 1 : c[0][0], null, null);
     }
     /** Only a home screen gets to see what else is installed. */
     boolean home() { if (app != null) for (PackageParser.Activity a : app.activities) for (IntentFilter f : a.intents) if (f.hasCategory(Intent.CATEGORY_HOME)) return true; return false; }
