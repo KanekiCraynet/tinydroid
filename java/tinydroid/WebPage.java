@@ -331,7 +331,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
             WebEngine.main.post(() -> { if (gen == cancelGen && !a.isFinishing() && !a.isDestroyed()) { a.setResult(Activity.RESULT_CANCELED); a.finish(); } });
         } else {
             Log.w("tinydroid", "web: no activity to cancel for embedded setup");
-            error(u, "net::ERR_ABORTED", true);
+            abort(u);
         }
     }
     /** Open an authorization page in the real browser (serve client / host), once per page. */
