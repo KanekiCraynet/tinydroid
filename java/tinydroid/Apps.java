@@ -158,7 +158,11 @@ public final class Apps {
                     if (stamp != null && failed.contains(stamp)) continue;
                     String name = stamp == null ? null : names.get(stamp);
                     if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) names.put(stamp, name); }
-                    catch (Throwable e) { if (stamp != null) failed.add(stamp); continue; }
+                    // Only a parse failure is a property of the file. Anything else
+                    // (out of memory, a transient read error) may pass next time, so
+                    // it is not negative-cached against the unchanged APK.
+                    catch (PackageParser.PackageParserException e) { if (stamp != null) failed.add(stamp); continue; }
+                    catch (Throwable e) { continue; }
                     if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
                     // add() can fail transiently (icon, assets, writing what is known)
                     // after a successful parse: that is not a parse failure, so it is
