@@ -3,7 +3,6 @@ package id.tinydroid.suite;
 import android.app.Service;
 import android.content.*;
 import android.os.*;
-import java.util.Arrays;
 import java.util.concurrent.*;
 
 /** A service that says it wants a process of its own, as those of many apps do, and what somebody who binds to it sees. */

@@ -1,6 +1,8 @@
 //! The device inside a web page. JavaScript supplies time, random numbers and
 //! bytes of files; everything else happens in here, on one thread, in one
 //! linear memory.
+// wasm only: on a host target this crate is empty, so cargo check --workspace works on a dev machine
+#![cfg(target_arch = "wasm32")]
 mod fs;
 mod pages;
 use tinydroid_core::gfx::geom::IRect;

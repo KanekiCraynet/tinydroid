@@ -140,6 +140,13 @@ public final class Apps {
             return s.toString();
         } catch (Exception e) { return null; }
     }
+    /** Drop cache entries whose stamp no fresh file has any more, once they pile up: a replaced APK's old stamp would otherwise stay for the life of the process. `unknown` entries for files that are still fresh stay: an install must not assume them absent. */
+    private static void prune(java.util.Set<String> live, java.util.Set<String> fresh) {
+        if (names.size() + unknown.size() + retry.size() <= 256) return;
+        synchronized (names) { names.keySet().retainAll(live); }
+        synchronized (retry) { retry.keySet().retainAll(live); }
+        synchronized (unknown) { unknown.entrySet().removeIf(e -> !live.contains(e.getKey()) && !fresh.contains(e.getValue())); }
+    }
     static App find(String pkg) {
         if (pkg == null) return null;
         for (App a : list()) if (a.pkg.equals(pkg)) return a;
@@ -155,14 +162,16 @@ public final class Apps {
             for (App a : list()) if (a.pkg.equals(pkg)) return a;
             looking.set(true);
             try {
-                for (String f : fresh()) {
+                java.util.Set<String> live = new java.util.HashSet<>(), seen = new java.util.HashSet<>();
+                for (String f : fresh()) { seen.add(f);
                     if (Bundles.named(f)) continue; // an archive is installed by opening it, not by a lookup
                     File base = new File(Bundles.base(f));
                     String stamp = stamp(f, base);
+                    if (stamp != null) live.add(stamp);
                     Long again = stamp == null ? null : retry.get(stamp);
                     if (again != null && again > System.currentTimeMillis()) { unknown.put(stamp, f); continue; }
                     String name = stamp == null ? null : names.get(stamp);
-                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) names.put(stamp, name); unknown.remove(stamp != null ? stamp : "\0" + f); }
+                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) { names.put(stamp, name); retry.remove(stamp); } unknown.remove(stamp != null ? stamp : "\0" + f); }
                     // A failure may be the file (damaged) or the moment (out of
                     // memory, a transient read error wrapped as a parse failure):
                     // the exception does not reliably say which, so nothing is
@@ -178,6 +187,7 @@ public final class Apps {
                     if (a != null && a.pkg.equals(pkg)) return a;
                     unknown.put(stamp != null ? stamp : "\0" + f, f);
                 }
+                prune(live, seen);
             } finally { looking.remove(); }
         }
         return null;

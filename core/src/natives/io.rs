@@ -1,7 +1,6 @@
 // Parts follow bionic (BSD-2-Clause and BSD-3-Clause), see NOTICE
 //! libcore.io.Linux, java.io and java.util.zip.
 use super::lang::err;
-use crate::class::*;
 use crate::heap::*;
 use crate::vfs::*;
 use crate::vm::*;

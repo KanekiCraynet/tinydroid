@@ -6,7 +6,6 @@ import android.security.keymaster.*;
 import android.security.keystore.*;
 import java.io.File;
 import java.security.*;
-import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.spec.*;
 import java.util.ArrayList;
 import java.util.Arrays;

@@ -1,7 +1,6 @@
 package id.tinydroid.gallery;
 
 import android.app.Activity;
-import android.content.ContentUris;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.*;

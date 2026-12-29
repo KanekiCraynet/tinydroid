@@ -2,7 +2,6 @@ package tinydroid;
 
 import android.app.*;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.drawable.*;
 import android.icu.text.TimeZoneNames;
 import android.os.Bundle;

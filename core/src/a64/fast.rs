@@ -305,7 +305,6 @@ one! {
     abs |a| a.wrapping_abs(); i8 16 0 i16 8 1 i32 4 2 i64 2 3;
     rev16 |a| a.swap_bytes(); u16 8 0;
     rev32b |a| a.swap_bytes(); u32 4 0;
-    rev64b |a| a.swap_bytes(); u64 2 0;
     cmgt0 |a| t!(a > 0); i8 16 0 i16 8 1 i32 4 2 i64 2 3;
     cmge0 |a| t!(a >= 0); i8 16 0 i16 8 1 i32 4 2 i64 2 3;
     cmeq0 |a| t!(a == 0); u8 16 0 u16 8 1 u32 4 2 u64 2 3;

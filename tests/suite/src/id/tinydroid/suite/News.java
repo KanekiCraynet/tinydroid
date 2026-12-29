@@ -1,9 +1,7 @@
 package id.tinydroid.suite;
 
-import android.app.Activity;
 import android.content.*;
 import android.content.pm.*;
-import android.net.Uri;
 import android.os.*;
 import android.system.Os;
 import java.io.*;

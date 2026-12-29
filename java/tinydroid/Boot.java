@@ -4,8 +4,6 @@ import android.app.ActivityThread;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Looper;
-import android.telephony.TelephonyFrameworkInitializer;
-import android.util.DisplayMetrics;
 import java.util.Locale;
 
 import static tinydroid.Sys.tr;
