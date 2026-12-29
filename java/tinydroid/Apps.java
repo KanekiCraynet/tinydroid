@@ -89,6 +89,8 @@ public final class Apps {
     private static final ThreadLocal<Boolean> looking = new ThreadLocal<>();
     /** Files that could not be looked into, as they were then: a miss must not parse them again. */
     private static final java.util.Set<String> failed = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    /** Package names of fresh files already parsed, by the same stamp: a miss must not parse them again either. */
+    private static final java.util.Map<String, String> names = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     static App find(String pkg) {
         for (App a : list()) if (a.pkg.equals(pkg)) return a;
         // An APK lent for this run (--app) is installed from the moment the
@@ -105,10 +107,11 @@ public final class Apps {
             try {
                 for (String f : fresh()) {
                     if (Bundles.named(f)) continue; // an archive is installed by opening it, not by a lookup
-                    String stamp = f + " " + Bundles.size(f) + " " + new File(f).lastModified();
+                    File base = new File(Bundles.base(f));
+                    String stamp = f + " " + Bundles.size(f) + " " + base.length() + " " + base.lastModified();
                     if (failed.contains(stamp)) continue;
-                    String name;
-                    try { name = new PackageParser().parsePackage(new File(Bundles.base(f)), 0).packageName; }
+                    String name = names.get(stamp);
+                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; names.put(stamp, name); }
                     catch (Throwable e) { failed.add(stamp); continue; }
                     if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
                     App a = add(f);
