@@ -87,8 +87,8 @@ public final class Apps {
     }
     private static final Object scanning = new Object();
     private static final ThreadLocal<Boolean> looking = new ThreadLocal<>();
-    /** Files that could not be looked into, as they were then: a miss must not parse them again. */
-    private static final java.util.Set<String> failed = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    /** Fresh files a lookup could not resolve, by stamp: they may be any package, so no install may assume they are absent. */
+    private static final java.util.Map<String, String> unknown = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     /** Package names of fresh files already parsed, by the same stamp: a miss must not parse them again either. */
     private static final java.util.Map<String, String> names = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     /** When a file that failed transiently may be tried again, by stamp: retryable, but not on every miss. */
@@ -157,24 +157,24 @@ public final class Apps {
                     if (Bundles.named(f)) continue; // an archive is installed by opening it, not by a lookup
                     File base = new File(Bundles.base(f));
                     String stamp = stamp(f, base);
-                    if (stamp != null && failed.contains(stamp)) continue;
                     Long again = stamp == null ? null : retry.get(stamp);
-                    if (again != null && again > System.currentTimeMillis()) continue;
+                    if (again != null && again > System.currentTimeMillis()) { unknown.put(stamp, f); continue; }
                     String name = stamp == null ? null : names.get(stamp);
-                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) names.put(stamp, name); }
-                    // Only a parse failure is a property of the file. Anything else
-                    // (out of memory, a transient read error) may pass next time, so
-                    // it is not negative-cached against the unchanged APK -- but a
-                    // file that keeps exhausting memory must not be reparsed on
-                    // every unrelated miss either, so it rests for a minute.
-                    catch (PackageParser.PackageParserException e) { if (stamp != null) failed.add(stamp); continue; }
-                    catch (Throwable e) { if (stamp != null) retry.put(stamp, System.currentTimeMillis() + 60000); continue; }
+                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) { names.put(stamp, name); unknown.remove(stamp); } }
+                    // A failure may be the file (damaged) or the moment (out of
+                    // memory, a transient read error wrapped as a parse failure):
+                    // the exception does not reliably say which, so nothing is
+                    // cached forever against the unchanged APK. It rests for a
+                    // minute instead, so a file that keeps failing is not reparsed
+                    // on every unrelated miss, and is tried again after that.
+                    catch (Throwable e) { if (stamp != null) { retry.put(stamp, System.currentTimeMillis() + 60000); unknown.put(stamp, f); } continue; }
                     if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
                     // add() can fail transiently (icon, assets, writing what is known)
                     // after a successful parse: that is not a parse failure, so it is
                     // not negative-cached and a later lookup retries it.
                     App a = add(f);
                     if (a != null && a.pkg.equals(pkg)) return a;
+                    if (stamp != null) unknown.put(stamp, f);
                 }
             } finally { looking.remove(); }
         }
@@ -225,6 +225,15 @@ public final class Apps {
         App old = find(pkg);
         boolean parts = apk.isDirectory();
         File to = new File(Bundles.IN, parts ? pkg : pkg + ".apk");
+        // find() answering null is not proof of absence while a fresh installed
+        // APK could not be resolved: it may be this package, and placing over it
+        // would skip the signature check and keep its data. Refuse until it can
+        // be resolved, rather than treating indeterminate as not installed.
+        if (old == null && to.exists()) return null;
+        if (old == null) for (java.util.Map.Entry<String, String> u : unknown.entrySet()) {
+            String name = names.get(u.getKey());
+            if ((name == null || name.equals(pkg)) && fresh().contains(u.getValue())) return null;
+        }
         to.getParentFile().mkdirs();
         if (old != null) { rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(old); if (parts || !old.file.equals(to.getPath())) rm(new File(old.file)); }
         // one by one: Windows does not rename a folder as long as somebody reads one of the files in it
