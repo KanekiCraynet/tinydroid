@@ -69,7 +69,7 @@ final class AccountTest {
     public static final class Fixed extends Activity {
         @Override protected void onCreate(Bundle b) {
             super.onCreate(b); AccountManager m = AccountManager.get(this); Account[] l = m.getAccountsByType(TYPE); Log.i("Suite", "accounts: " + l.length + (l.length > 0 ? " " + l[0].name + " " + m.getPassword(l[0]) + " " + m.getUserData(l[0], "number") + " " + m.peekAuthToken(l[0], "lock") : ""));
-            Account a = new Account("Tetap Ada", TYPE); Bundle o = new Bundle(); o.putString("nomor", "77"); if (m.addAccountExplicitly(a, "pass-w0rd \"\u00e9\"", o)) m.setAuthToken(a, "kunci", "t-1"); finish();
+            Account a = new Account("Tetap Ada", TYPE); Bundle o = new Bundle(); o.putString("number", "77"); if (m.addAccountExplicitly(a, "pass-w0rd \"\u00e9\"", o)) m.setAuthToken(a, "lock", "t-1"); finish();
         }
     }
     static <T> T soon(AccountManagerFuture<T> f) throws Exception { return f.getResult(5, TimeUnit.SECONDS); }

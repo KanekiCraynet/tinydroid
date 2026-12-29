@@ -25,7 +25,7 @@ static int children(void) {
     pipe(p); pid = fork();
     if (pid == 0) { kept = 8; struct action no = { 0, (void (*)(int))0 }; sigaction(17, &no, 0); setsid(); dup2(p[1], 1); close(p[0]); close(p[1]); chdir("/system"); char *av[] = { "sh", "-c", "pwd; echo $ONE; exit 3", 0 }, *ev[] = { "ONE=two three", 0 }; execve("/system/bin/sh", av, ev); _exit(127); }
     OK(pid > 0 && kept == 7 && getpid() == me); close(p[1]);
-    all(p[0], b, sizeof b); close(p[0]); OK(!strcmp(b, "/system\ndua three\n")); getcwd(b, sizeof b); OK(!strcmp(b, here));
+    all(p[0], b, sizeof b); close(p[0]); OK(!strcmp(b, "/system\ntwo three\n")); getcwd(b, sizeof b); OK(!strcmp(b, here));
     OK(waitpid(pid, &s, 0) == pid && s == 3 << 8); OK(waitpid(pid, &s, 0) == -1 && *__errno() == 10);
     for (int i = 0; i < 5000 && !rang; i++) usleep(1000); OK(rang == 1);
     // a program that is not there, and a child that is none

@@ -10,6 +10,7 @@ run() {
     --script "suite 60000; shot ${2%.log}.png; mem" > $2 2>&1 < /dev/null & local t=$! p m; sleep .3; p=$(pgrep -P $t)
   while m=$(grep -s VmHWM /proc/$p/status) && [ -n "$m" ]; do most=$m; sleep .1; done; most=$(echo $most | tr -dc 0-9); wait $t || bad=1
   grep -aq "Test: done" $2 || { echo "$2: did not end"; bad=1; }
+  grep -aqE "FATAL|panicked|FAILED" $2 && { echo "$2: failed inside"; bad=1; }
 }
 # the pictures are made once and stay: the same ones for every program that is compared
 [ -f $D/made ] || { rm -rf $D; run 9 $O/made.log; grep -a " Pictures: " $O/made.log; [ $bad = 0 ] && touch $D/made; }

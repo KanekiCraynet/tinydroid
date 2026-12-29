@@ -9,8 +9,8 @@ cd "$(dirname "$0")/.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-im
 [ -f $A ] && [ -z "$(find tests/busy tests/apk.sh -newer $A -type f)" ] || bash tests/apk.sh tests/busy $A > $O/apk.log 2>&1 || { cat $O/apk.log; exit 1; }
 one() {
   local n=$1 x D=$(mktemp -d); case $n in quiet) x="S.quiet=1";; without) x="S.work=4";; photo) x="S.photo=1";; full) x="S.work=20";; *) echo "$n: no such scene" > $O/$n.txt; return;; esac
-  timeout $((S + 60)) $BIN $A --sys $SYS --data $D --no-adb --log 4 --size 480x854 $ARGS --open "/data/app/base.apk intent:#Intent;action=android.intent.action.MAIN;component=id.tinydroid.busy/.Busy;$x;S.seconds=$S;end" --script "suite $((S * 1000 + 45000)); mem" > $O/$n.log 2>&1 < /dev/null
-  { echo "== $n"; grep -a " busy: " $O/$n.log | sed 's/.* busy: /   /' | grep -v done | cut -c1-420; grep -aE "held up in|frames per second,|FATAL|panicked" $O/$n.log | head -4 | cut -c1-900; grep -aq "busy: done" $O/$n.log || { echo "   not finished:"; tail -5 $O/$n.log | cut -c1-300; }; } > $O/$n.txt; rm -rf $D
+  timeout $((S + 60)) $BIN $A --sys $SYS --data $D --no-adb --log 4 --size 480x854 $ARGS --open "/data/app/base.apk intent:#Intent;action=android.intent.action.MAIN;component=id.tinydroid.busy/.Busy;$x;S.seconds=$S;end" --script "suite $((S * 1000 + 45000)); mem" > $O/$n.log 2>&1 < /dev/null; local r=$?
+  { echo "== $n"; [ $r = 0 ] || echo "   FAILED: exit $r"; grep -a " busy: " $O/$n.log | sed 's/.* busy: /   /' | grep -v done | cut -c1-420; grep -aE "held up in|frames per second,|FATAL|panicked" $O/$n.log | head -4 | cut -c1-900; grep -aq "busy: done" $O/$n.log || { echo "   not finished:"; tail -5 $O/$n.log | cut -c1-300; }; } > $O/$n.txt; rm -rf $D
 }
 # processor time (ms) and memory of a process while the app measures
 burst() {
@@ -23,11 +23,11 @@ while True:
     n += 5 / 450; time.sleep(max(0, n - time.monotonic())); t = struct.pack("<q", time.clock_gettime_ns(time.CLOCK_MONOTONIC))
     try: s.sendall((t + bytes(4088)) * 5)
     except OSError: break
-' $D/port & q=$!; until [ -f $D/port ]; do sleep 0.05; done; port="S.door=$(cat $D/port);"; rm $D/port; }
+' $D/port & q=$!; for i in $(seq 1 200); do [ -f $D/port ] && break; kill -0 $q 2> /dev/null || break; sleep 0.05; done; [ -f $D/port ] || { echo "== $n"; echo "   FAILED: the outside server did not start"; } > $O/$n.txt; [ -f $D/port ] || { rm -rf $D; return; } port="S.door=$(cat $D/port);"; rm $D/port; }
   env ${HANDS:+TINYDROID_HANDS=$HANDS} timeout $((S + 60)) $BIN $A --sys $SYS --data $D --no-adb --log 4 --size 480x854 --fps $f ${port:+--net} $ARGS --open "/data/app/base.apk intent:#Intent;action=android.intent.action.MAIN;component=id.tinydroid.busy/.Surge;${port}${x}S.seconds=$S;end" --script "suite $((S * 1000 + 45000)); jit; mem" > $l 2>&1 < /dev/null & p=$!
   until grep -aq "busy: start" $l 2> /dev/null || ! kill -0 $p 2> /dev/null; do sleep 0.05; done; k=$(pgrep -P $p | head -1); k=${k:-$p}; t0=$(awk '{ print $14 + $15 }' /proc/$k/stat 2> /dev/null)
-  until grep -aq "busy: enough" $l || ! kill -0 $p 2> /dev/null; do t1=$(awk '{ print $14 + $15 }' /proc/$k/stat 2> /dev/null); r=$(awk '/VmRSS/ { print $2 }' /proc/$k/status 2> /dev/null); r=${r:-0}; s=$((s + r)) c=$((c + 1)); [ $r -gt $m ] && m=$r; sleep 0.1; done; wait $p; [ -n "$q" ] && { kill $q; wait $q; } 2> /dev/null
-  { echo "== $n${HANDS:+, TINYDROID_HANDS=$HANDS}"; grep -a " busy: " $l | sed 's/.* busy: /   /' | grep -v "done\|start\|enough" | cut -c1-420; echo "   processor $(((t1 - t0) * 100 / S / $(getconf CLK_TCK)))% of one core; rss $((s / (c + !c) / 1024)) MB on average, at most $((m / 1024))"; grep -a "hands came" $l | cut -c1-300; [ -n "$MORE" ] && grep -a "frames per second,\|late frames" $l | head -3 | cut -c1-900; grep -aE "FATAL|panicked|fail" $l | head -4 | cut -c1-600; grep -aq "busy: done" $l || { echo "   not finished:"; tail -5 $l | cut -c1-300; }; } > $O/$n.txt; rm -rf $D
+  until grep -aq "busy: enough" $l || ! kill -0 $p 2> /dev/null; do t1=$(awk '{ print $14 + $15 }' /proc/$k/stat 2> /dev/null); r=$(awk '/VmRSS/ { print $2 }' /proc/$k/status 2> /dev/null); r=${r:-0}; s=$((s + r)) c=$((c + 1)); [ $r -gt $m ] && m=$r; sleep 0.1; done; wait $p; local rc=$?; [ -n "$q" ] && { kill $q; wait $q; } 2> /dev/null
+  { echo "== $n${HANDS:+, TINYDROID_HANDS=$HANDS}"; [ $rc = 0 ] || echo "   FAILED: exit $rc"; grep -a " busy: " $l | sed 's/.* busy: /   /' | grep -v "done\|start\|enough" | cut -c1-420; echo "   processor $(((t1 - t0) * 100 / S / $(getconf CLK_TCK)))% of one core; rss $((s / (c + !c) / 1024)) MB on average, at most $((m / 1024))"; grep -a "hands came" $l | cut -c1-300; [ -n "$MORE" ] && grep -a "frames per second,\|late frames" $l | head -3 | cut -c1-900; grep -aE "FATAL|panicked|fail" $l | head -4 | cut -c1-600; grep -aq "busy: done" $l || { echo "   not finished:"; tail -5 $l | cut -c1-300; }; } > $O/$n.txt; rm -rf $D
 }
 set -- "${@:-quiet}" $([ $# = 0 ] && echo without photo full lonjakan30 lonjakan60 await30 await60); for n; do if [[ $n =~ ^(lonjakan|outside|await)[0-9]+$ ]]; then burst $n; else one $n; fi; done
-for n; do cat $O/$n.txt; done; ! grep -q "no such\|not finished\|FATAL\|panicked" $(for n; do echo $O/$n.txt; done)
+for n; do cat $O/$n.txt; done; ! grep -q "no such\|not finished\|FATAL\|panicked\|FAILED\|busy: fail" $(for n; do echo $O/$n.txt; done)

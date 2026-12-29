@@ -24,8 +24,8 @@ z = zipfile.ZipFile(f"{t}/f.xapk", "w"); [z.write(f"{s}/{n}", n) for n in ("base
 PY
 mkdir $T/folder; for a in base feature asset config.xhdpi config.in config.arm64_v8a; do cp $T/s/$a.apk $T/folder/$([ $a = base ] || echo split_)$a.apk; done; echo obb > $T/folder/main.1.id.tinydroid.split.obb
 is() { if [ "$2" = "$3" ]; then N=$((N + 1)); else E=$((E + 1)); echo "FAILED: $1: $2"; fi; }
-run() { timeout 60 $M "$@" --sys $S --locale id-ID --log 4 > $T/log 2>&1; }
-good() { is "$1" "$(grep -c 'Split: .*: ok' $T/log) $(grep -a 'Split: .*FAILED\|Crash\|toast' $T/log | cut -c1-200)" "40 "; }
+run() { timeout 60 $M "$@" --sys $S --locale id-ID --log 4 > $T/log 2>&1; R=$?; }
+good() { is "$1" "$(grep -c 'Split: .*: ok' $T/log) $R $(grep -a 'Split: .*FAILED\|Crash\|toast' $T/log | cut -c1-200)" "40 0 "; }
 for a in a.xapk b.apks c.apkm folder d.zip; do rm -rf $T/data; run $T/$a --data $T/data --script "until Split 15000; wait 600"; good $a; done
 run --data $T/data --open /data/app/id.tinydroid.split --script "until Split 15000; wait 600"; good "again, from the storage"
 is "nothing is left over" "$(ls -A $T/data/data/app)" id.tinydroid.split

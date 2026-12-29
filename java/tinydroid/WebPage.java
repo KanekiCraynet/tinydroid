@@ -57,7 +57,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         see(x);
     }
     private void see(boolean x) {
-        if (x && url != null && oauth(url)) hand(url, false);
+        if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
         if (x && n == 0 && (want != null || url != null) && !broken) begin();
         if (x == seen) return;
         seen = x;
@@ -248,7 +248,9 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         if (w.url == null) return;
         // OAuth / sign-in must not run in an embedded WebView (Google secure-browser
         // policy, RFC 8252 external user-agent): hand it to the real browser instead.
-        if (w.data == null && oauth(w.url)) { handed = null; outside(w.url); return; }
+        // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries
+        if (w.data == null && w.post == null && oauth(w.url)) { handed = null; outside(w.url); return; }
+        if (!oauth(w.url)) handed = null; // a new page: a later sign-in to the same address is a new handoff
         want = w; url = w.url; first = w.url; broken = broken && !WebEngine.able(); title = "";
         if (ready && frame != null) go(); else if (!ready) { if (n == 0 && !WebEngine.able()) { none(); return; } look(false); v.invalidate(); }
     }
@@ -257,7 +259,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void go() {
         Load w = want;
         if (w == null) return;
-        if (w.data == null && oauth(w.url)) { want = null; outside(w.url); return; }
+        if (w.data == null && w.post == null && oauth(w.url)) { want = null; outside(w.url); return; }
         want = null;
         mine = w; ours = true;
         if (paper >>> 24 < 255) paper();
@@ -273,26 +275,30 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         say("Page.navigate", o("url", u), r -> { String e = r.optString("errorText", null); if (e != null && !e.contains("ERR_ABORTED")) failed = e; if (e != null && e.contains("ERR_ABORTED")) stopped(); if (r.has("error")) { Log.w("tinydroid", "web: " + to + ": " + r.optJSONObject("error").optString("message")); error(to, "net::ERR_INVALID_URL", true); stopped(); } });
     }
     private static boolean web(String u) { return u != null && (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://")); }
-    /** An authorization endpoint that belongs in the user's browser, not in an app WebView. */
+    /** An authorization endpoint that belongs in the user's browser, not in an app WebView. Narrow on purpose:
+     *  https only, a known authorization path, and the parameters an authorization request actually carries, so an
+     *  ordinary page that merely mentions client_id cannot force the user's browser open. */
     static boolean oauth(String u) {
         if (u == null) return false;
         Uri a = Uri.parse(u);
         String scheme = a.getScheme(), host = a.getHost(), path = a.getPath();
-        if (host == null || path == null || !("https".equals(scheme) || "http".equals(scheme))) return false;
+        if (host == null || path == null || !"https".equals(scheme)) return false;
         host = host.toLowerCase(Locale.ROOT);
         if (host.equals("accounts.google.com"))
             return path.startsWith("/EmbeddedSetup") || path.startsWith("/embedded/") || path.startsWith("/o/oauth2/")
-                || path.startsWith("/signin/oauth") || path.equals("/ServiceLogin");
-        String q = a.getEncodedQuery();
-        return q != null && q.contains("client_id=") && q.contains("response_type=")
-            && (path.endsWith("/oauth/authorize") || path.endsWith("/oauth2/authorize")
-                || path.endsWith("/oauth2/v2/auth") || path.endsWith("/authorize"));
+                || path.startsWith("/signin/") || path.startsWith("/v3/signin") || path.equals("/ServiceLogin") || path.equals("/AccountChooser");
+        boolean endpoint = path.endsWith("/oauth/authorize") || path.endsWith("/oauth2/authorize") || path.endsWith("/oauth2/v2/auth")
+            || path.endsWith("/oauth2/v2.0/authorize") || path.endsWith("/login/oauth/authorize") || path.endsWith("/dialog/oauth");
+        if (!endpoint) return false;
+        String client = a.getQueryParameter("client_id"), type = a.getQueryParameter("response_type"), back = a.getQueryParameter("redirect_uri");
+        return client != null && !client.isEmpty() && back != null && !back.isEmpty()
+            && type != null && (type.equals("code") || type.startsWith("code ") || type.equals("token") || type.equals("id_token") || type.contains("id_token"));
     }
     private String handed; private long handedAt;
     /** Open an authorization page in the real browser (serve client / host), once per page. */
     private void hand(String u, boolean force) {
         long now = SystemClock.uptimeMillis();
-        if (u.equals(handed) && (!force || now - handedAt < 500)) return; // automatic handoff once per load (load() clears handed on a fresh OAuth load, so returning from the browser does not bounce out again); a deliberate click retries after a short burst window
+        if (u.equals(handed) && (force ? now - handedAt < 500 : now - handedAt < 60_000)) return; // automatic handoff once per load, expiring after a minute (load() clears handed on a fresh OAuth load, so returning from the browser does not bounce out again); a deliberate click retries after a short burst window
         handed = u; handedAt = now;
         Uri a = Uri.parse(u);
         Log.i("tinydroid", "web: oauth outside " + a.getHost() + a.getPath());
@@ -307,10 +313,9 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         w.url = u; w.base = u; w.keep = u; w.type = "text/html;charset=utf-8";
         w.data = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
             + "<body style='font-family:sans-serif;margin:48px 28px;color:#17233d;line-height:1.5'>"
-            + "<h2>Sign-in opens in your browser</h2>"
-            + "<p>For your security, sign-in pages do not load inside apps. "
-            + "Continue in the browser window that opened, then return here.</p>"
-            + "<p><a href=\"" + href + "\" style='display:inline-block;padding:12px 22px;background:#1f57c3;color:#fff;border-radius:24px;text-decoration:none'>Open sign-in page</a></p></body>";
+            + "<h2>" + tr("Sign-in opens in your browser") + "</h2>"
+            + "<p>" + tr("For your security, sign-in pages do not load inside apps. Continue in the browser window that opened, then return here.") + "</p>"
+            + "<p><a href=\"" + href + "\" style='display:inline-block;padding:12px 22px;background:#1f57c3;color:#fff;border-radius:24px;text-decoration:none'>" + tr("Open sign-in page") + "</a></p></body>";
         load(w);
     }
     public void loadUrl(String u) { loadUrl(u, null); }
@@ -483,7 +488,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         // somebody goes back to what was given as text
         Load g = main && !red && !m.equals("POST") ? given.get(u) : null;
         if (g != null && !oauth(u) && (ours || q.optBoolean("isSameSite"))) { serve(id, 200, "OK", g.type, null, g.data.getBytes()); return; } // oauth placeholder is served via mine above; a later navigation to it hands outside
-        if (main && oauth(u)) { fail(id, "Aborted"); hand(u, true); return; }
+        if (main && !m.equals("POST") && oauth(u)) { fail(id, "Aborted"); hand(u, user(q)); return; } // only a deliberate click (Sec-Fetch-User) retries; an automatic navigation or placeholder reload stays on the placeholder
         if (u.startsWith("file:")) { file(id, u); return; }
         if (every && !(main && w == null && !ours)) { through(id, u, m, main, red, q, w); return; }
         if (main && !m.equals("POST") && (!ours || red)) {
@@ -492,6 +497,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         }
         send(id, q, w);
     }
+    /** Did the user click to get here? Chromium says so with Sec-Fetch-User: ?1. */
+    private static boolean user(JSONObject q) { for (Map.Entry<String, String> e : heads(q).entrySet()) if (e.getKey().equalsIgnoreCase("Sec-Fetch-User")) return "?1".equals(e.getValue()); return false; }
     private static boolean same(String a, String b) { return b != null && (a.equals(b + "/") || Uri.parse(a).normalizeScheme().equals(Uri.parse(b).normalizeScheme())); }
     /** Let it go, with what the app has given along. */
     private void send(String id, JSONObject q, Load w) {
@@ -762,7 +769,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void still() {
         say("Page.captureScreenshot", o("format", "jpeg", "quality", 85), r -> {
             String[] g = r.optString("data").split(" ");
-            if (g.length == 2) { shown = Bitmap.createBitmap(Math.min(4096, Integer.parseInt(g[0])), Math.min(8192, Integer.parseInt(g[1])), Bitmap.Config.ARGB_8888); WebEngine.into(n, shown); }
+            if (g.length == 2) { int w = Integer.parseInt(g[0]), h = Integer.parseInt(g[1]); if (w > 0 && h > 0 && w <= 4096 && h <= 8192) { shown = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); WebEngine.into(n, shown); } }
             asking = false; covered = true;
             v.invalidate();
             place();

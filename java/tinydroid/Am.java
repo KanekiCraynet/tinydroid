@@ -384,6 +384,7 @@ public abstract class Am extends IActivityManager.Stub {
     public boolean clearApplicationUserData(String pkg, boolean keep, IPackageDataObserver o, int user) {
         if (!Pm.get().app.packageName.equals(pkg)) throw new SecurityException("PID " + android.os.Process.myPid() + " does not have permission android.permission.CLEAR_APP_USER_DATA to clear data of package " + pkg);
         Apps.clear(pkg);
+        if (o != null) try { o.onRemoveCompleted(pkg, true); } catch (android.os.RemoteException e) { }
         Sys.host("home");
         return true;
     }

@@ -524,7 +524,7 @@ pub fn register(n: &mut Nats) {
     n.n("getsockoptInt", |vm, a| {
         let fd = fd_int(vm, a.r(1));
         if a.i(2) == 1 && a.i(3) == 4 { if let Ok(f) = vm.ext.files.get(fd) { if let FKind::Net(h) = f.borrow().kind { return Ok(vm.host.net_error(h) as u64); } } return Ok(0); }
-        if a.i(2) == 1 { if let Some(v) = crate::a64::proc::about(vm, fd, a.i(3)) { return Ok(v as u64); } }
+        if a.i(2) == 1 && matches!(a.i(3), 3 | 38) { return match crate::a64::proc::about(vm, fd, a.i(3)) { Some(v) => Ok(v as u64), None => errno(vm, "getsockopt", if vm.ext.files.get(fd).is_err() { 9 } else { 88 }) }; }
         // programs make buffers as large as they are told that those of the machine are, and Linux says twice what it was asked for
         Ok(match (vm.ext.files.option(fd, a.i(2), a.i(3)), a.i(2) == 1 && matches!(a.i(3), 7 | 8)) { (Some(n), true) => n * 2, (None, true) => 212992, (n, _) => n.unwrap_or(0) })
     });
@@ -897,7 +897,7 @@ impl Inf {
             }
             let e = std::mem::take(&mut self.edge);
             if e.len() == 6 {
-                if e[0] & 15 != 8 || u16::from_be_bytes([e[0], e[1]]) % 31 != 0 { return Err(()); }
+                if e[0] & 15 != 8 || e[0] >> 4 > 7 || u16::from_be_bytes([e[0], e[1]]) % 31 != 0 { return Err(()); }
                 (self.at, self.sum) = (At::Asks, u32::from_be_bytes([e[2], e[3], e[4], e[5]]));
                 return Ok((used, 0, false));
             }

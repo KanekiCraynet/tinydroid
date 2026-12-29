@@ -298,13 +298,13 @@ int Java_id_tinydroid_suite_Native_socket(void *env, void *cls, int port) {
     int u = socket(2, 2, 0); OK(u >= 0); OK(connect(u, &a, 16) == 0);
     struct part o[3][2], i[3][2]; struct many q[3] = { 0 }, g[3] = { 0 }; char t[3][2] = { "x", "y", "z" }, c[3][2][8] = { 0 };
     for (int k = 0; k < 3; k++) {
-        o[k][0] = (struct part){ "number ", 6 }; o[k][1] = (struct part){ t[k], 1 }; q[k].m.iov = o[k]; q[k].m.n = 2;
+        o[k][0] = (struct part){ "nomor ", 6 }; o[k][1] = (struct part){ t[k], 1 }; q[k].m.iov = o[k]; q[k].m.n = 2;
         i[k][0] = (struct part){ c[k][0], 5 }; i[k][1] = (struct part){ c[k][1], 8 }; g[k].m.iov = i[k]; g[k].m.n = 2;
     }
     OK(sendmmsg(u, q, 3, 0) == 3); OK(q[0].got == 7 && q[2].got == 7);
     int have = 0; while (have < 3) { r = recvmmsg(u, g + have, 3 - have, 0, 0); if (r <= 0) break; have += r; }
     OK(have == 3); OK(g[0].got == 12 && g[1].got == 12);
-    OK(memcmp(c[0][0], "pong ", 5) == 0); OK(memcmp(c[1][1], "number y", 7) == 0);
+    OK(memcmp(c[0][0], "pong ", 5) == 0); OK(memcmp(c[1][1], "nomor y", 7) == 0);
     // options that promise what there is not here
     x = 1200; OK(getsockopt(u, 17, 103, &x, &l) == -1 && *__errno() == 92);
     x = 0; OK(getsockopt(u, 1, 3, &x, &l) == 0 && x == 2); OK(left(u) == 0);
@@ -517,8 +517,8 @@ int Java_id_tinydroid_suite_Native_link(void *env, void *cls, void *dir) {
     int f = open("one", 0102, 0600); OK(write(f, "1", 1) == 1); close(f); unlink("two");
     OK(symlink("one", "two") == 0 && symlink("one", "two") == -1 && *__errno() == 17);
     f = open("two", 0); OK(read(f, b, 9) == 1 && b[0] == '1'); close(f);
-    OK(readlink("two", b, 99) == 4 && b[3] == 'u'); OK(open("two", 0100000) == -1 && *__errno() == 40);
-    OK(realpath("two", b) && b[0] == '/' && b[1] == 'd'); long k = 0; while (b[k]) k++; OK(k > 5 && !strcmp(b + k - 5, "/one"));
+    OK(readlink("two", b, 99) == 3 && b[2] == 'e'); OK(open("two", 0100000) == -1 && *__errno() == 40);
+    OK(realpath("two", b) && b[0] == '/' && b[1] == 'd'); long k = 0; while (b[k]) k++; OK(k > 4 && !strcmp(b + k - 4, "/one"));
     OK(unlink("two") == 0 && access("one", 0) == 0 && access("two", 0) == -1); chdir(old);
     return n;
 }

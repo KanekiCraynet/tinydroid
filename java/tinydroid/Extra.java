@@ -38,7 +38,9 @@ final class Extra {
             if (a == null) return s;
             String n = named(a), p = c.getPackageName();
             if (n == null) n = named(a.applicationInfo);
-            return n == null || n.isEmpty() || n.equals("*") ? null : of(new ComponentName(p, n.startsWith(".") ? p + n : n));
+            if (n == null || n.isEmpty()) return null;
+            // "*" says: this activity is its own searchable activity
+            return n.equals("*") ? SearchableInfo.getActivityMetaData(Boot.thread.getSystemContext(), a, 0) : of(new ComponentName(p, n.startsWith(".") ? p + n : n));
         }
     }
 }

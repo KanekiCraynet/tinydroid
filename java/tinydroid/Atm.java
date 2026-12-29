@@ -33,9 +33,9 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         /** What the one that starts it has told: pictures that go from one screen to the next. And who waits until this one is seen again below him */
         Bundle options; Act waits;
         /** Cross-app caller (startActivityForResult into another app): who waits, where to reopen, with what request. */
-        String callPkg, callCls, callFile, callWho; int callReq = -1;
-        /** Cross-app request this activity waits for (its result comes back through a file). */
-        String waitWho; int waitReq = -1;
+        String callPkg, callCls, callFile, callWho, callToken; int callReq = -1;
+        /** Cross-app requests this activity waits for (their results come back through files): "request\0who" each. */
+        final ArrayList<String> asked = new ArrayList<>();
     }
     /** It changes behind the lock of this object, but whoever starts or asks something may walk through it at any time: he sees it as it was when he began. */
     final java.util.concurrent.CopyOnWriteArrayList<Act> stack = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -279,7 +279,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         return r;
     }
     private static Intent intent(Parcel p) { Intent i = Intent.CREATOR.createFromParcel(p); i.replaceExtras(bundle(p)); return i; }
-    private static final int FORMAT = 0x4d35;
+    private static final int FORMAT = 0x4d36; // 0x4d35: no handoff token, one waiting request
     // how often the app has started itself again within a minute; its process was ended by an activity in another one; it has crashed
     private int again;
     private long since;
@@ -321,7 +321,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             p.writeLong(System.currentTimeMillis()); p.writeInt(FORMAT); p.writeInt(Pm.get().app.mVersionCode); p.writeInt(again); p.writeLong(since); p.writeInt(l.size());
             for (Act a : l) {
                 p.writeString(a.info.name); put(p, a.intent); p.writeInt(a.to == null ? -1 : l.indexOf(a.to)); p.writeInt(a.req); p.writeString(a.who);
-                p.writeString(a.callPkg); p.writeString(a.callCls); p.writeString(a.callFile); p.writeString(a.callWho); p.writeInt(a.callReq); p.writeString(a.waitWho); p.writeInt(a.waitReq);
+                p.writeString(a.callPkg); p.writeString(a.callCls); p.writeString(a.callFile); p.writeString(a.callWho); p.writeInt(a.callReq); p.writeString(a.callToken);
+                p.writeInt(a.asked.size()); for (String w : a.asked) p.writeString(w);
                 // state that holds live objects cannot be written; the activity starts afresh then
                 put(p, a.icicle);
             }
@@ -346,7 +347,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
                 a.intent = intent(p);
                 int to = p.readInt();
                 a.req = p.readInt(); a.who = p.readString();
-                a.callPkg = p.readString(); a.callCls = p.readString(); a.callFile = p.readString(); a.callWho = p.readString(); a.callReq = p.readInt(); a.waitWho = p.readString(); a.waitReq = p.readInt();
+                a.callPkg = p.readString(); a.callCls = p.readString(); a.callFile = p.readString(); a.callWho = p.readString(); a.callReq = p.readInt(); a.callToken = p.readString();
+                for (int k = p.readInt(); k > 0; k--) a.asked.add(p.readString());
                 if (to >= 0) a.to = l.get(to);
                 a.icicle = bundle(p);
                 a.back = true;
@@ -370,76 +372,115 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     volatile boolean returning;
 
     // ---- cross-app startActivityForResult: one app at a time, so caller/result travel through files in /data/system ----
-    private static java.io.File handoff(String pkg) { return new java.io.File("/data/system/result", pkg); }
-    private static java.io.File returned(String pkg) { return new java.io.File("/data/system/result", pkg + ".return"); }
-    /** Caller of the intent begin() is about to start, consumed by push(). */
+    // One file per request, named by an unguessable token that the result must echo: a second launch cannot overwrite the
+    // first, a stale or unmatched file is dropped instead of reaching a later request, and a handoff is only consumed by
+    // the component it was addressed to. (Apps run one at a time and are trusted here; this is not a security boundary
+    // against an app that reads /data/system, which the whole saved-state design already assumes away.)
+    private static final java.io.File RESULT = new java.io.File("/data/system/result");
+    private static String token() { byte[] b = new byte[16]; new java.security.SecureRandom().nextBytes(b); StringBuilder x = new StringBuilder(); for (byte v : b) x.append(String.format("%02x", v)); return x.toString(); }
+    private static java.io.File[] slots(String pkg, boolean back) {
+        java.io.File[] l = RESULT.listFiles((d, n) -> n.equals(pkg + (back ? ".return" : "")) || n.matches(java.util.regex.Pattern.quote(pkg) + "\\.[0-9a-f]{32}" + (back ? "\\.return" : "")));
+        if (l == null) return new java.io.File[0];
+        java.util.Arrays.sort(l, java.util.Comparator.comparingLong(java.io.File::lastModified));
+        return l;
+    }
+    /** Caller of the intent begin() is about to start, consumed by push(): file, package, class, request, who, token, target class. */
     private static String[] incoming;
-    /** The intent itself travels parcelled: URI transport drops Parcelable extras (e.g. microG SignInConfiguration). */
-    private static void writeHandoff(String targetPkg, Intent i, Act caller, int req, String who) {
+    private static Intent handoffIntent;
+    /** The intent itself travels parcelled: URI transport drops Parcelable extras (e.g. microG SignInConfiguration). False: nothing was stored, do not switch apps. */
+    private static boolean writeHandoff(String targetPkg, Intent i, String[] caller, int req, String who) {
         Parcel p = Parcel.obtain();
         try {
-            p.writeLong(System.currentTimeMillis());
+            String t = token();
+            p.writeLong(System.currentTimeMillis()); p.writeString(t); p.writeString(targetPkg);
+            p.writeString(i.getComponent() == null ? "" : i.getComponent().getClassName());
             p.writeInt(caller == null ? 0 : 1);
-            if (caller != null) { p.writeString(Boot.file); p.writeString(Pm.get().app.packageName); p.writeString(caller.info.name); p.writeInt(req); p.writeString(who); }
+            if (caller != null) { p.writeString(caller[0]); p.writeString(caller[1]); p.writeString(caller[2]); p.writeInt(req); p.writeString(who); }
             put(p, i);
-            Apps.write(handoff(targetPkg), p.marshall());
+            return Apps.write(new java.io.File(RESULT, targetPkg + "." + t), p.marshall());
         } finally { p.recycle(); }
     }
-    private static Intent handoffIntent;
-    private static String[] readHandoff(String pkg) {
-        java.io.File f = handoff(pkg);
+    private static String[] readHandoff(String pkg, Intent want) {
         handoffIntent = null;
-        if (!f.exists()) return null;
-        Parcel p = Parcel.obtain();
-        try {
-            byte[] b = java.nio.file.Files.readAllBytes(f.toPath()); f.delete();
-            p.unmarshall(b, 0, b.length); p.setDataPosition(0);
-            if (System.currentTimeMillis() - p.readLong() > 300_000L) return null;
-            String[] caller = null;
-            if (p.readInt() == 1) caller = new String[] { p.readString(), p.readString(), p.readString(), String.valueOf(p.readInt()), p.readString() };
-            handoffIntent = intent(p);
-            return caller;
-        } catch (Exception e) { Log.w("tinydroid", "caller handoff not read: " + e); return null; } finally { p.recycle(); }
+        for (java.io.File f : slots(pkg, false)) {
+            Parcel p = Parcel.obtain();
+            try {
+                byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+                p.unmarshall(b, 0, b.length); p.setDataPosition(0);
+                long at = p.readLong();
+                if (System.currentTimeMillis() - at > 300_000L || at > System.currentTimeMillis() + 60_000L) { f.delete(); continue; }
+                boolean old = f.getName().equals(pkg); // written by an older version: no token, no target
+                String t = old ? null : p.readString();
+                if (!old && !f.getName().equals(pkg + "." + t)) { f.delete(); continue; }
+                String target = old ? pkg : p.readString(), cls = old ? "" : p.readString();
+                if (!pkg.equals(target)) { f.delete(); continue; }
+                String[] caller = new String[] { null, null, null, "-1", null, t, cls };
+                if (p.readInt() == 1) caller = new String[] { p.readString(), p.readString(), p.readString(), String.valueOf(p.readInt()), p.readString(), t, cls };
+                Intent i = intent(p);
+                if (caller[1] != null && Apps.find(caller[1]) == null && !caller[1].equals(pkg)) { f.delete(); continue; }
+                // only the launch it was addressed to consumes it; an unrelated launch leaves it for its own
+                ComponentName c = want == null ? null : want.getComponent();
+                if (c != null && !cls.isEmpty() && !cls.equals(c.getClassName())) continue;
+                if (want != null && want.getPackage() != null && !want.getPackage().equals(pkg)) continue;
+                f.delete();
+                handoffIntent = i;
+                return caller;
+            } catch (Exception e) { Log.w("tinydroid", "caller handoff not read: " + e); f.delete(); } finally { p.recycle(); }
+        }
+        return null;
     }
-    private void writeReturn(Act a, int code, Intent data) {
+    private boolean writeReturn(Act a, int code, Intent data) {
         Parcel p = Parcel.obtain();
         try {
+            p.writeLong(System.currentTimeMillis()); p.writeString(a.callToken);
             p.writeString(a.callCls); p.writeInt(a.callReq); p.writeString(a.callWho); p.writeInt(code);
             p.writeInt(data == null ? 0 : 1); if (data != null) put(p, data);
-            Apps.write(returned(a.callPkg), p.marshall());
+            String n = a.callToken == null ? a.callPkg + ".return" : a.callPkg + "." + a.callToken + ".return";
+            return Apps.write(new java.io.File(RESULT, n), p.marshall());
         } finally { p.recycle(); }
     }
-    /** Attach a cross-app result waiting for this app to the restored activity that asked for it. */
+    /** Attach every cross-app result waiting for this app to the restored activity that asked for it. */
     private void injectReturn(ArrayList<Act> l) {
-        java.io.File f = returned(Pm.get().app.packageName);
-        if (!f.exists()) return;
-        Parcel p = Parcel.obtain();
-        try {
-            byte[] b = java.nio.file.Files.readAllBytes(f.toPath()); f.delete();
-            p.unmarshall(b, 0, b.length); p.setDataPosition(0);
-            String cls = p.readString(); int req = p.readInt(); String who = p.readString(); int code = p.readInt();
-            Intent data = p.readInt() == 1 ? intent(p) : null;
-            Act t = null, lone = null; int same = 0;
-            for (Act a : l) if (a.info.name.equals(cls)) { same++; lone = a; if (a.waitReq == req && java.util.Objects.equals(a.waitWho, who)) t = a; }
-            if (t == null && same == 1 && lone.waitReq < 0) t = lone; // no recorded request: only an unambiguous instance may take it
-            if (t == null) { Log.w("tinydroid", "cross-app result lost, nobody waits"); return; }
-            t.waitReq = -1; t.waitWho = null;
-            if (t.results == null) t.results = new ArrayList<>();
-            t.results.add(new ResultInfo(who, req, code, data));
-            Log.d("ActivityTaskManager", "cross-app result req=" + req + " code=" + code + " to " + t.info.name);
-        } catch (Exception e) { Log.w("tinydroid", "cross-app result not read: " + e); } finally { p.recycle(); }
+        for (java.io.File f : slots(Pm.get().app.packageName, true)) {
+            Parcel p = Parcel.obtain();
+            try {
+                byte[] b = java.nio.file.Files.readAllBytes(f.toPath()); f.delete();
+                p.unmarshall(b, 0, b.length); p.setDataPosition(0);
+                boolean old = f.getName().equals(Pm.get().app.packageName + ".return");
+                if (!old) {
+                    long at = p.readLong(); String t = p.readString();
+                    if (!f.getName().equals(Pm.get().app.packageName + "." + t + ".return") || System.currentTimeMillis() - at > 6 * 3600_000L) { Log.w("tinydroid", "cross-app result dropped, stale or unmatched"); continue; }
+                }
+                String cls = p.readString(); int req = p.readInt(); String who = p.readString(); int code = p.readInt();
+                Intent data = p.readInt() == 1 ? intent(p) : null;
+                Act t = null;
+                for (Act a : l) if (a.info.name.equals(cls) && a.asked.remove(req + "\0" + who)) { t = a; break; }
+                if (t == null) { Log.w("tinydroid", "cross-app result lost, nobody waits"); continue; }
+                if (t.results == null) t.results = new ArrayList<>();
+                t.results.add(new ResultInfo(who, req, code, data));
+                Log.d("ActivityTaskManager", "cross-app result req=" + req + " code=" + code + " to " + t.info.name);
+            } catch (Exception e) { Log.w("tinydroid", "cross-app result not read: " + e); } finally { p.recycle(); }
+        }
     }
 
     /** Start the installed app: where it was left, at its main activity, or with an intent from somebody else. */
     void begin(String uri) {
         Intent i = null;
         if (!uri.isEmpty()) try { i = Share.arrived(Intent.parseUri(uri, Intent.URI_INTENT_SCHEME)); } catch (java.net.URISyntaxException e) { }
+        incoming = i == null ? null : readHandoff(Pm.get().app.packageName, i);
+        if (handoffIntent != null) i = handoffIntent;
         boolean plain = i == null || Intent.ACTION_MAIN.equals(i.getAction());
-        if (plain) handoff(Pm.get().app.packageName).delete();
         // an answer from the browser is for somebody who waits for it: he is there again first
         boolean answer = i != null && i.hasCategory(Intent.CATEGORY_BROWSABLE);
-        if ((plain || answer) && restore(Apps.state(Pm.get().app.packageName))) { if (answer) start(i, null, null, -1); return; }
-        if (i != null && !plain) { incoming = readHandoff(Pm.get().app.packageName); if (handoffIntent != null) i = handoffIntent; int r = start(i, null, null, -1); incoming = null; handoffIntent = null; if (r >= 0) return; }
+        if ((plain || answer) && restore(Apps.state(Pm.get().app.packageName))) {
+            // a plain launch that only names its caller does not pile the main activity onto the restored stack;
+            // one that waits for a result is a real launch and does
+            if (i != null && (!plain || answer || incoming != null && Integer.parseInt(incoming[3]) >= 0)) start(i, null, null, -1);
+            incoming = null; handoffIntent = null;
+            return;
+        }
+        if (i != null && (!plain || incoming != null)) { int r = start(i, null, null, -1); incoming = null; handoffIntent = null; if (r >= 0) return; }
+        incoming = null; handoffIntent = null;
         home();
     }
     /** Start the main activity of the installed app. */
@@ -486,8 +527,14 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             String n = i.getComponent() != null ? i.getComponent().getPackageName() : i.getPackage();
             Apps.App a = r != null ? Apps.find(r.activityInfo.packageName) : n == null || n.equals(Pm.get().app.packageName) ? null : Apps.find(n);
             if (a != null && !(r != null && Store.ours(r.activityInfo.name))) { i = new Intent(i); if (r != null) i.setComponent(new ComponentName(a.pkg, r.activityInfo.name));
-                { Act s = req >= 0 ? of(to) : null; boolean fwd = s != null && (i.getFlags() & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0 && s.to != null;
-                  Act caller = fwd ? s.to : s; if (caller != null) { caller.waitReq = fwd ? s.req : req; caller.waitWho = fwd ? s.who : who; } writeHandoff(a.pkg, i, caller, fwd ? s.req : req, fwd ? s.who : who); if (fwd) s.to = null; }
+                { Act s = of(to); boolean fwd = s != null && (i.getFlags() & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0 && (s.to != null || s.callPkg != null && s.callReq >= 0);
+                  int creq = fwd && s.to != null ? s.req : fwd ? s.callReq : req; String cwho = fwd && s.to != null ? s.who : fwd ? s.callWho : who;
+                  Act caller = fwd ? s.to : s;
+                  String[] from = caller != null ? new String[] { Boot.file, Pm.get().app.packageName, caller.info.name }
+                      : fwd ? new String[] { s.callFile, s.callPkg, s.callCls } : null;
+                  if (!writeHandoff(a.pkg, i, from, creq, cwho)) { Log.w("tinydroid", "cross-app handoff not stored, not switching"); if (req >= 0 && s != null) result(s, req, 0, null, who); return 0; }
+                  if (caller != null && creq >= 0) caller.asked.add(creq + "\0" + cwho);
+                  if (fwd) { if (s.to != null) s.to = null; else { s.callFile = s.callPkg = s.callCls = s.callWho = s.callToken = null; s.callReq = -1; } } }
                 leave("open " + a.file + " " + i.toUri(Intent.URI_INTENT_SCHEME)); return 0; }
         }
         if (r == null && i.getComponent() == null && i.getPackage() == null && Share.takes(i)) return start(Share.sheet(i), null, to, req, who, wish);
@@ -517,7 +564,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             if (!single && info.launchMode == ActivityInfo.LAUNCH_MULTIPLE && (f & Intent.FLAG_ACTIVITY_SINGLE_TOP) == 0) { old.finishing = true; if (old != resumed) destroy(old); }
             else {
                 ClientTransaction x = tx(old);
-                if (incoming != null) { old.callFile = incoming[0]; old.callPkg = incoming[1]; old.callCls = incoming[2]; old.callReq = Integer.parseInt(incoming[3]); old.callWho = incoming[4]; }
+                if (incoming != null && incoming[1] != null && (incoming[6].isEmpty() || incoming[6].equals(info.name))) { old.callFile = incoming[0]; old.callPkg = incoming[1]; old.callCls = incoming[2]; old.callReq = Integer.parseInt(incoming[3]); old.callWho = incoming[4]; old.callToken = incoming[5]; incoming = null; }
                 x.addCallback(NewIntentItem.obtain(Collections.singletonList(new ReferrerIntent(i, incoming != null ? incoming[1] : info.packageName)), old == resumed));
                 old.intent = i;
                 send(x);
@@ -528,9 +575,13 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (anew) for (Act a : new ArrayList<>(stack)) if (!a.finishing) { a.finishing = true; if (a != resumed) destroy(a); }
         Act a = new Act();
         a.info = info; a.intent = i; a.orient = info.screenOrientation; a.options = options;
-        if (incoming != null) { a.callFile = incoming[0]; a.callPkg = incoming[1]; a.callCls = incoming[2]; a.callReq = Integer.parseInt(incoming[3]); a.callWho = incoming[4]; }
+        if (incoming != null && incoming[1] != null && (incoming[6].isEmpty() || incoming[6].equals(info.name))) { a.callFile = incoming[0]; a.callPkg = incoming[1]; a.callCls = incoming[2]; a.callReq = Integer.parseInt(incoming[3]); a.callWho = incoming[4]; a.callToken = incoming[5]; incoming = null; }
         if (req >= 0) { a.to = of(to); a.req = req; a.who = who; }
-        if ((f & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0) { Act s = of(to); if (s != null) { a.to = s.to; a.req = s.req; a.who = s.who; s.to = null; } }
+        if ((f & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0) { Act s = of(to); if (s != null) {
+            a.to = s.to; a.req = s.req; a.who = s.who; s.to = null;
+            // the caller may be in another app: that debt moves with the result, or finishing here answers nobody
+            if (a.to == null && s.callPkg != null && s.callReq >= 0) { a.callFile = s.callFile; a.callPkg = s.callPkg; a.callCls = s.callCls; a.callWho = s.callWho; a.callReq = s.callReq; a.callToken = s.callToken; s.callFile = s.callPkg = s.callCls = s.callWho = s.callToken = null; s.callReq = -1; }
+        } }
         stack.add(a);
         next();
         return 0;
@@ -708,7 +759,10 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (a == null || a.finishing) return a != null;
         a.finishing = true;
         if (a.to != null) result(a.to, a.req, code, data, a.who);
-        if (a.callFile != null) { writeReturn(a, code, data); String f = a.callFile; a.callFile = null; leave("open " + f); next(); return true; }
+        if (a.callFile != null && a.callReq >= 0) {
+            if (!writeReturn(a, code, data) && !writeReturn(a, code, data)) { Log.w("tinydroid", "cross-app result not stored, staying"); a.finishing = false; return false; }
+            String f = a.callFile; a.callFile = null; leave("open " + f); next(); return true;
+        }
         // a page of ours only brings an answer from another process
         if (a.back && a == resumed && !Store.ours(a.info.name) && anew()) return true;
         if (a == resumed || a == pausing) next(); else destroy(a);
@@ -728,7 +782,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         Act c = of(t);
         if (c == null) return false;
         String f = null;
-        for (int k = stack.indexOf(c); k >= 0; k--) { Act a = stack.get(k); if (!java.util.Objects.equals(a.info.taskAffinity, c.info.taskAffinity)) break; if (!a.finishing) { a.finishing = true; if (a.callFile != null) { writeReturn(a, 0, null); f = a.callFile; a.callFile = null; } if (a != resumed && a != pausing) destroy(a); } }
+        for (int k = stack.indexOf(c); k >= 0; k--) { Act a = stack.get(k); if (!java.util.Objects.equals(a.info.taskAffinity, c.info.taskAffinity)) break; if (!a.finishing) { a.finishing = true; if (a.callFile != null && a.callReq >= 0) { if (writeReturn(a, 0, null) || writeReturn(a, 0, null)) { f = a.callFile; a.callFile = null; } else Log.w("tinydroid", "cross-app result not stored"); } if (a != resumed && a != pausing) destroy(a); } }
         if (f != null) leave("open " + f);
         next();
         return true;
@@ -746,8 +800,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     public int startActivities(IApplicationThread c, String pkg, String feat, Intent[] is, String[] types, IBinder to, Bundle o, int u) { for (Intent i : is) start(i, null, to, -1); return 0; }
     public ComponentName getActivityClassForToken(IBinder t) { Act a = of(t); return a == null ? null : new ComponentName(a.info.packageName, a.info.name); }
     public String getPackageForToken(IBinder t) { Act a = of(t); return a == null ? null : a.info.packageName; }
-    public ComponentName getCallingActivity(IBinder t) { Act a = of(t); if (a == null) return null; if (a.to != null) return new ComponentName(a.to.info.packageName, a.to.info.name); return a.callPkg == null ? null : new ComponentName(a.callPkg, a.callCls); }
-    public String getCallingPackage(IBinder t) { Act a = of(t); if (a == null) return null; if (a.to != null) return a.to.info.packageName; return a.callPkg; }
+    public ComponentName getCallingActivity(IBinder t) { Act a = of(t); if (a == null) return null; if (a.to != null) return new ComponentName(a.to.info.packageName, a.to.info.name); return a.callPkg == null || a.callReq < 0 ? null : new ComponentName(a.callPkg, a.callCls); }
+    public String getCallingPackage(IBinder t) { Act a = of(t); if (a == null) return null; if (a.to != null) return a.to.info.packageName; return a.callReq < 0 ? null : a.callPkg; }
     public String getLaunchedFromPackage(IBinder t) { Act a = of(t); return a != null && a.callPkg != null ? a.callPkg : Pm.get().app.packageName; }
     public int getLaunchedFromUid(IBinder t) { return Pm.UID; }
     public int getTaskForActivity(IBinder t, boolean root) { Act a = of(t); return a == null || root && level(t) > root() ? -1 : 1; }

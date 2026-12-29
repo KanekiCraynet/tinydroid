@@ -45,11 +45,12 @@ public final class Apps {
     static String read(File f) throws IOException {
         try (FileInputStream i = new FileInputStream(f)) { byte[] b = new byte[(int) f.length()]; int n = 0, k; while (n < b.length && (k = i.read(b, n, b.length - n)) > 0) n += k; return new String(b, 0, n, "UTF-8"); }
     }
-    static void write(File f, byte[] b) {
+    /** False: it could not be written. Whoever must not go on without it asks; the rest may ignore that. */
+    static boolean write(File f, byte[] b) {
         f.getParentFile().mkdirs();
         // somebody may read it meanwhile, or this process may end: it is there completely, or as it was. (Windows does not replace a file that somebody has open)
         File n = new File(f.getPath() + "." + android.os.Process.myTid() + "~");
-        try { try (FileOutputStream o = new FileOutputStream(n)) { o.write(b); } if (!n.renameTo(f)) try (FileOutputStream o = new FileOutputStream(f)) { o.write(b); } } catch (IOException e) { android.util.Log.w("tinydroid", "write " + f, e); } finally { n.delete(); }
+        try { try (FileOutputStream o = new FileOutputStream(n)) { o.write(b); } if (!n.renameTo(f)) try (FileOutputStream o = new FileOutputStream(f)) { o.write(b); } return true; } catch (IOException e) { android.util.Log.w("tinydroid", "write " + f, e); return false; } finally { n.delete(); }
     }
     /** APK files and folders of those that belong together, whether anything is known about them or not. */
     static List<File> files() {
@@ -234,12 +235,22 @@ public final class Apps {
         }
     }
     static void rm(File f) {
-        // what a link leads to stays
-        try { if (android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode)) { f.delete(); return; } } catch (android.system.ErrnoException e) { return; }
-        File[] l = f.listFiles(); if (l != null) for (File x : l) rm(x); f.delete(); }
+        // what a link leads to stays: never follow one, however it got there
+        try {
+            java.nio.file.Files.walkFileTree(f.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                public java.nio.file.FileVisitResult visitFile(java.nio.file.Path x, java.nio.file.attribute.BasicFileAttributes at) { x.toFile().delete(); return java.nio.file.FileVisitResult.CONTINUE; }
+                public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path x, java.io.IOException e) { x.toFile().delete(); return java.nio.file.FileVisitResult.CONTINUE; }
+                public java.nio.file.FileVisitResult visitFileFailed(java.nio.file.Path x, java.io.IOException e) { x.toFile().delete(); return java.nio.file.FileVisitResult.CONTINUE; }
+            });
+        } catch (java.io.IOException e) { }
+    }
     /** Forget everything an app has stored, and what it has been allowed. */
     public static void clear(App a) { clear(a.pkg); }
-    static void clear(String pkg) { for (File f : new File[] { new File("/data/user/0", pkg), new File("/data/user_de/0", pkg), state(pkg), new File(Pm.GRANTS, pkg), new File(Store.ROOT, "Android/data/" + pkg) }) rm(f); }
+    static void clear(String pkg) {
+        for (File f : new File[] { new File("/data/user/0", pkg), new File("/data/user_de/0", pkg), state(pkg), new File(Pm.GRANTS, pkg), new File("/data/system/refusals", pkg), new File(Store.ROOT, "Android/data/" + pkg), new File(Bundles.OBB, pkg) }) rm(f);
+        Accounts.gone(pkg); Sync.gone(pkg); Ops.get().reset(pkg);
+        if (Pm.get().app != null && Pm.get().app.packageName.equals(pkg)) Pm.granted.clear();
+    }
     /** What is known about a file is not true any more. */
     static void forget(App a) { lost(a.file); }
     /** What is known about an app that is not there any more, or not as it was */
@@ -260,7 +271,7 @@ public final class Apps {
     static ActivityInfo info(App a) {
         ActivityInfo i = new ActivityInfo();
         ApplicationInfo p = i.applicationInfo = new ApplicationInfo();
-        p.packageName = i.packageName = a.pkg; p.uid = Pm.UID + 1; p.targetSdkVersion = a.target; p.icon = i.icon = a.icon; p.theme = a.theme; p.processName = i.processName = a.pkg; p.nonLocalizedLabel = i.nonLocalizedLabel = a.label; p.enabled = i.enabled = i.exported = true; p.flags = ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0) | ApplicationInfo.FLAG_HAS_CODE; Pm.place(p, Bundles.base(a.file));
+        p.packageName = i.packageName = a.pkg; p.uid = Pm.get().uidFor(a.pkg); p.targetSdkVersion = a.target; p.icon = i.icon = a.icon; p.theme = a.theme; p.processName = i.processName = a.pkg; p.nonLocalizedLabel = i.nonLocalizedLabel = a.label; p.enabled = i.enabled = i.exported = true; p.flags = ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0) | ApplicationInfo.FLAG_HAS_CODE; Pm.place(p, Bundles.base(a.file));
         i.name = a.main;
         return i;
     }

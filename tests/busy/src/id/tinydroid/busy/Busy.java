@@ -50,7 +50,7 @@ public class Busy extends Activity implements Choreographer.FrameCallback {
             turn = ALL; nap(3000);
             for (int i = 0; i < N; i++) { turn = NONE; nap(60); done[i] = pieces[i] = 0; turn = i; nap(200); turn = NONE; nap(60); alone[i] = done[i] / Math.max(1, pieces[i]); }
         }
-        new Thread(this::holder, "holder").start();
+        if (!quiet) new Thread(this::holder, "holder").start(); // quiet: the main thread alone, nobody holding its locks
         for (int i = 0; i < N; i++) { pieces[i] = still[i] = 0; } filler = 0; turn = ALL; nap(500);
         runOnUiThread(() -> { on = true; drawn = expect = 0; box.invalidate(); Choreographer.getInstance().postFrameCallback(this); });
         for (int i = 0; i < N; i++) { pieces[i] = still[i] = 0; last[i] = System.nanoTime(); } filler = 0; held = 0; began = System.nanoTime(); nap(secs * 1000L);

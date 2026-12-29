@@ -89,7 +89,7 @@ class Native {
         s.test("a library that needs only libandroid", () -> { System.loadLibrary("deposit"); Suite.eq(deposit(), 7); });
         s.test("programs of an app", () -> {
             String prog = s.getApplicationInfo().nativeLibraryDir + "/libprogram.so"; java.io.File here = s.getFilesDir();
-            ProcessBuilder b = new ProcessBuilder(prog, "one two", "", "\u00e9").directory(here); b.environment().put("NAME", "test=1"); Process p = b.start();
+            ProcessBuilder b = new ProcessBuilder(prog, "one two", "", "\u00e9").directory(here); b.environment().put("TINYDROID_NAME", "test=1"); Process p = b.start();
             Suite.eq(new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream())).readLine(), "4[one two][][\u00e9] " + here.getCanonicalPath() + " test=1 0"); Suite.eq(p.waitFor(), 42);
             Process q = new ProcessBuilder(prog, "copy").start(); byte[] d = new byte[300000]; new java.util.Random(5).nextBytes(d);
             Thread w = new Thread(() -> { try (java.io.OutputStream o = q.getOutputStream()) { o.write(d); } catch (java.io.IOException e) { } }); w.start();

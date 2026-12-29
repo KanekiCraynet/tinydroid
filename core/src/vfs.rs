@@ -60,6 +60,19 @@ pub trait Fs {
     fn fstat(&mut self, h: u32) -> Result<Stat, i32>;
     fn stat(&mut self, path: &str, follow: bool) -> Result<Stat, i32>;
     fn truncate(&mut self, h: u32, len: u64) -> Result<(), i32>;
+    /// fallocate: the room is really there afterwards, not a sparse hole. `keep`: the size does not change.
+    /// The default writes the missing part out; storage that can reserve without writing overrides it.
+    fn reserve(&mut self, h: u32, at: u64, len: u64, keep: bool) -> Result<(), i32> {
+        let size = self.fstat(h)?.size;
+        let end = at.saturating_add(len);
+        if end > size {
+            let zeros = [0u8; 8192];
+            let mut p = size;
+            while p < end { let n = ((end - p) as usize).min(zeros.len()); self.write(h, p, &zeros[..n])?; p += n as u64; }
+            if keep { self.truncate(h, size)?; }
+        }
+        Ok(())
+    }
     fn list(&mut self, path: &str) -> Result<Vec<String>, i32>;
     fn mkdir(&mut self, path: &str) -> Result<(), i32>;
     fn remove(&mut self, path: &str, dir: Option<bool>) -> Result<(), i32>;
@@ -273,6 +286,7 @@ impl Fs for Named {
     fn write(&mut self, h: u32, off: u64, b: &[u8]) -> Result<usize, i32> { let n = self.fs.write(h, off, b)?; self.watch.wrote(h); Ok(n) }
     fn fstat(&mut self, h: u32) -> Result<Stat, i32> { let s = self.fs.fstat(h)?; Ok(match self.parts.iter().find(|p| p.0 == h) { Some(p) => Stat { mode: S_REG | 0o755, size: p.2, mtime: 0, ino: p.3, nlink: 1 }, None => s }) }
     fn truncate(&mut self, h: u32, len: u64) -> Result<(), i32> { self.fs.truncate(h, len)?; self.watch.wrote(h); Ok(()) }
+    fn reserve(&mut self, h: u32, at: u64, len: u64, keep: bool) -> Result<(), i32> { if self.parts.iter().any(|p| p.0 == h) { return Err(EINVAL); } self.fs.reserve(h, at, len, keep)?; self.watch.wrote(h); Ok(()) }
     fn map(&mut self, h: u32, off: u64, len: usize, write: bool, shared: bool) -> Result<*mut u8, i32> { if write && shared { self.watch.mapped(h); } let off = self.real(h, off).0; self.fs.map(h, off, len, write, shared) }
     fn unmap(&mut self, p: *mut u8, len: usize) { self.fs.unmap(p, len) }
     fn mmap(&mut self, a: u64, n: usize, prot: i32, flags: i32, h: Option<u32>, off: u64) -> Result<u64, i32> { if let (Some(h), 3) = (h, prot & 2 | flags & 1) { self.watch.mapped(h); } let off = h.map_or(off, |h| self.real(h, off).0); self.fs.mmap(a, n, prot, flags, h, off) }
@@ -576,7 +590,7 @@ impl Fs for MemFs {
 
 /// Connections to a local socket that have not been accepted yet, each with the names of its ends (`Ends`).
 #[derive(Default)]
-pub struct Door { wait: RefCell<VecDeque<(FKind, String)>>, name: RefCell<Vec<u8>> }
+pub struct Door { wait: RefCell<VecDeque<(FKind, String)>>, name: RefCell<Vec<u8>>, pub dgram: bool }
 /// An address of the internet and a port
 pub type At = ([u8; 4], u16);
 /// The address of the device in its network
@@ -684,7 +698,8 @@ impl Files {
     }
     pub fn unhear(&mut self, fd: i32, wd: i32) -> Result<(), i32> { self.ear_of(fd)?.borrow_mut().remove(wd)?; self.watch.rang.set(true); Ok(()) }
     // ---- local sockets: there is one process, so they are two queues and a name ----
-    pub fn unix(&mut self, flags: i32) -> i32 { self.add(OpenFile { kind: FKind::Unix(Default::default()), pos: 0, flags, path: String::new() }) }
+    pub fn unix(&mut self, flags: i32) -> i32 { self.unix_typed(flags, false) }
+    pub fn unix_typed(&mut self, flags: i32, dgram: bool) -> i32 { self.add(OpenFile { kind: FKind::Unix(Rc::new(Door { dgram, ..Default::default() })), pos: 0, flags, path: String::new() }) }
     fn door(&self, fd: i32) -> Result<Rc<Door>, i32> { match &self.get(fd)?.borrow().kind { FKind::Unix(d) => Ok(d.clone()), _ => Err(EINVAL) } }
     /// Names that do not begin with a zero are paths. Those of services lie in a folder that apps do not see.
     fn unix_path(&self, name: &[u8]) -> Option<String> { if name.first().is_none_or(|c| *c == 0) || name.starts_with(b"/dev/") { None } else { Some(String::from_utf8_lossy(name).into_owned()) } }
@@ -813,14 +828,16 @@ impl Files {
     }
     pub fn option(&self, fd: i32, level: i32, name: i32) -> Option<u64> { if self.options.is_empty() { return None; } let f = self.get(fd).ok()?; self.options.iter().find(|o| o.0.as_ptr() == Rc::as_ptr(&f) && (o.1, o.2) == (level, name)).map(|o| o.3) }
     /// Room for what will be written: the file gets that long, if the disk has so much left
-    pub fn reserve(&mut self, fd: i32, at: i64, len: i64) -> Result<(), i32> {
+    pub fn reserve(&mut self, fd: i32, at: i64, len: i64) -> Result<(), i32> { self.reserve_mode(fd, at, len, false) }
+    pub fn reserve_mode(&mut self, fd: i32, at: i64, len: i64, keep: bool) -> Result<(), i32> {
         let f = self.get(fd)?;
-        let h = if let FKind::File(h) = f.borrow().kind { h } else { return Err(19) };
+        let (h, flags) = match f.borrow().kind { FKind::File(h) => (h, f.borrow().flags), FKind::Dir => return Err(EISDIR), _ => return Err(19) };
+        if flags & 3 == 0 { return Err(EBADF); } // opened to read only
         let Some(end) = at.checked_add(len).filter(|_| at >= 0 && len > 0) else { return Err(22) };
-        let n = self.fs.fstat(h)?.size;
-        if end as u64 <= n { return Ok(()); }
-        if end as u64 - n > self.fs.space().0 { return Err(28); }
-        self.fs.truncate(h, end as u64)
+        let st = self.fs.fstat(h)?;
+        if st.mode & 0o170000 != S_REG { return Err(19); }
+        if end as u64 > st.size && end as u64 - st.size > self.fs.space().0 { return Err(28); }
+        self.fs.reserve(h, at as u64, len as u64, keep)
     }
     pub fn get(&self, fd: i32) -> Result<Fd, i32> { if fd < 0 { return Err(EBADF); } self.fds.get(fd as usize).and_then(|x| x.clone()).ok_or(EBADF) }
     /// A library that lies in its archive as it is, at the beginning of a page, is read from there, as on a phone. None: it has to be written out, or is already.

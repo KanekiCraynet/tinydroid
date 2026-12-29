@@ -57,7 +57,7 @@ public final class Store {
             case "pls": return "audio/x-scpls";
             case "srt": return "application/x-subrip";
             case "vtt": return "text/vtt";
-            case "txt": case "text": case "log": case "conf": case "thisone": return "text/plain";
+            case "txt": case "text": case "log": case "conf": case "ini": return "text/plain";
             case "md": case "markdown": return "text/markdown";
             case "htm": case "html": return "text/html";
             case "css": return "text/css";

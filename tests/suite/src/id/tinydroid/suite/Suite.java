@@ -124,10 +124,10 @@ public class Suite extends Activity {
         test("files", () -> {
             Path d = getFilesDir().toPath().resolve("n/a/b");
             Files.createDirectories(d);
-            Files.write(d.resolve("x.txt"), "one\ndua\n".getBytes());
+            Files.write(d.resolve("x.txt"), "one\ntwo\n".getBytes());
             eq(Files.readAllLines(d.resolve("x.txt")).size(), 2);
             Files.copy(d.resolve("x.txt"), d.resolve("y.txt")); Files.move(d.resolve("y.txt"), d.resolve("z.txt"));
-            eq(Files.exists(d.resolve("y.txt")), false); eq(Files.size(d.resolve("z.txt")), 9L);
+            eq(Files.exists(d.resolve("y.txt")), false); eq(Files.size(d.resolve("z.txt")), 8L);
             try { Files.newInputStream(d.resolve("none")); eq(1, 2); } catch (NoSuchFileException e) { }
             int[] n = { 0 };
             Files.walk(getFilesDir().toPath().resolve("n")).sorted(Comparator.reverseOrder()).forEach(p -> { n[0]++; p.toFile().delete(); });
@@ -180,10 +180,10 @@ public class Suite extends Activity {
             }
             android.net.Uri n = android.provider.DocumentsContract.createDocument(c, top, "text/plain", "new"); eq(new File(d, "new.txt").exists(), true); eq(c.getType(n), "text/plain");
             try (OutputStream o = c.openOutputStream(n)) { o.write("length once".getBytes()); } try (OutputStream o = c.openOutputStream(n, "rwt")) { o.write("fill".getBytes()); } try (OutputStream o = c.openOutputStream(n, "wa")) { o.write("+".getBytes()); } eq(new String(all(c.openInputStream(n))), "fill+");
-            try (Cursor q = c.query(n, new String[] { android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE }, null, null, null)) { eq(q.moveToFirst(), true); eq(q.getString(0), "new.txt"); eq(q.getLong(1), 4L); }
+            try (Cursor q = c.query(n, new String[] { android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE }, null, null, null)) { eq(q.moveToFirst(), true); eq(q.getString(0), "new.txt"); eq(q.getLong(1), 5L); }
             n = android.provider.DocumentsContract.renameDocument(c, n, "other.md"); eq(new File(d, "other.md").exists(), true); eq(android.provider.DocumentsContract.getDocumentId(n), "primary:Documents/test/other.md");
             android.net.Uri sub = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "primary:Documents/test/sub"); n = android.provider.DocumentsContract.moveDocument(c, n, top, sub); eq(new File(d, "sub/other.md").exists(), true);
-            eq(android.provider.DocumentsContract.copyDocument(c, n, top) != null, true); eq(new File(d, "other.md").length(), 4L);
+            eq(android.provider.DocumentsContract.copyDocument(c, n, top) != null, true); eq(new File(d, "other.md").length(), 5L);
             eq(android.provider.DocumentsContract.isChildDocument(c, top, n), true); eq(android.provider.DocumentsContract.deleteDocument(c, sub), true); eq(new File(d, "sub").exists(), false);
             try { c.openInputStream(android.provider.DocumentsContract.buildDocumentUri(au, "primary:../../../data/system")); eq(1, 2); } catch (FileNotFoundException e) { }
             try { c.openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "primary:Download/x")); eq(1, 2); } catch (SecurityException e) { }
@@ -459,9 +459,9 @@ public class Suite extends Activity {
                 a.send(ByteBuffer.wrap("ping".getBytes()), far); b.send(ByteBuffer.wrap("ping".getBytes()), far); InetSocketAddress to = new InetSocketAddress("127.0.0.1", b.socket().getLocalPort());
                 c.connect(new InetSocketAddress("127.0.0.1", a.socket().getLocalPort())); c.disconnect(); eq(c.isConnected(), false);
                 // somebody else can answer now
-                eq(c.send(ByteBuffer.wrap("one".getBytes()), to), 4); c.configureBlocking(false); b.configureBlocking(false); SocketAddress who = heard(b, "one"); eq(b.send(ByteBuffer.wrap("two".getBytes()), who), 3); eq(heard(c, "two"), to);
+                eq(c.send(ByteBuffer.wrap("one".getBytes()), to), 3); c.configureBlocking(false); b.configureBlocking(false); SocketAddress who = heard(b, "one"); eq(b.send(ByteBuffer.wrap("two".getBytes()), who), 3); eq(heard(c, "two"), to);
                 // and it can belong to another one
-                c.connect(to); eq(c.write(ByteBuffer.wrap("three".getBytes())), 4); eq(heard(b, "three") != null, true);
+                c.connect(to); eq(c.write(ByteBuffer.wrap("three".getBytes())), 5); eq(heard(b, "three") != null, true);
             }
         });
         test("datagram", () -> { DatagramSocket s = new DatagramSocket(); s.setSoTimeout(1000); byte[] b = "ping".getBytes(); s.send(new DatagramPacket(b, 4, InetAddress.getByName("10.0.2.2"), Integer.parseInt(port))); DatagramPacket p = new DatagramPacket(new byte[100], 100); s.receive(p); eq(new String(p.getData(), 0, p.getLength()), "pong ping"); eq(p.getPort(), Integer.parseInt(port)); s.close(); });

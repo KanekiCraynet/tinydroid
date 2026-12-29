@@ -1124,11 +1124,8 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         276 if a[4] & 1 != 0 && { let q = path_at(vm, a[2] as i32, a[3]); stat_path(vm, &q, false).is_ok() } => -17,
         38 | 276 => { let (p, q) = (path_at(vm, fd, a[1]), path_at(vm, a[2] as i32, a[3])); e(soon!(vm.ext.files.fs.rename(&p, &q)).map(|_| 0)) }
         46 => { let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) }; let k = if let FKind::File(h) = f.borrow().kind { Some(h) } else { None }; match k { Some(h) => e(vm.ext.files.fs.truncate(h, a[1]).map(|_| 0)), None => -22 } }
-        // to make a hole in it or to take a part out: whoever asks writes zeros himself then
-        47 if a[1] & !1 != 0 => -95,
-        // with room behind the end of the file, which keeps its length
-        47 if a[1] == 1 => if vm.ext.files.get(fd).is_ok() { 0 } else { -9 },
-        47 => e(vm.ext.files.reserve(fd, a[2] as i64, a[3] as i64).map(|_| 0)),
+        // fallocate: mode 1 keeps the length; holes and ranges are not offered
+        47 => e(match a[1] { 0 => vm.ext.files.reserve_mode(fd, a[2] as i64, a[3] as i64, false), 1 => vm.ext.files.reserve_mode(fd, a[2] as i64, a[3] as i64, true), _ => Err(95) }.map(|_| 0)),
         78 => { let p = path_at(vm, fd, a[1]); let r = if let Some(l) = proc_link(vm, &p) { Ok(l) } else if p.starts_with("/proc/self/fd/") { Err(2) } else { vm.ext.files.fs.readlink(&p) }; match r { Ok(s) => { let n = s.len().min(a[3] as usize); sl(a[2], n as u64).copy_from_slice(&s.as_bytes()[..n]); n as i64 } Err(x) => -(x as i64) } }
         17 => { let s = vm.proc().cwd.clone(); let n = s.len() + 1; sl(a[0], n as u64)[..n - 1].copy_from_slice(s.as_bytes()); sl(a[0], n as u64)[n - 1] = 0; n as i64 }
         49 => { let p = path_at(vm, -100, a[0]); vm.proc().cwd = p; 0 }
@@ -1310,7 +1307,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         270 => { let mut n = 0u64; let (mut li, mut ri) = (0, 0); let (mut lo, mut ro) = (0u64, 0u64); while li < a[2] && ri < a[4] { let (lp, ll) = (r64(a[1] + li * 16), r64(a[1] + li * 16 + 8)); let (rp, rl) = (r64(a[3] + ri * 16), r64(a[3] + ri * 16 + 8)); let k = (ll - lo).min(rl - ro); if k > 0 { if !vm.ext.files.fs.mapped(rp + ro, k as usize) { if n == 0 { ok!(-14) } break; } unsafe { std::ptr::copy(rp.wrapping_add(ro) as usize as *const u8, (lp + lo) as usize as *mut u8, k as usize); } } lo += k; ro += k; n += k; if lo == ll { li += 1; lo = 0; } if ro == rl { ri += 1; ro = 0; } } n as i64 }
         90 => { if a[1] != 0 { sl(a[1], 24).fill(0); } 0 }
         117 => 0,
-        198 if a[0] == 1 => vm.ext.files.unix(a[1] as i32 & O_NONBLOCK | 2) as i64,
+        198 if a[0] == 1 => vm.ext.files.unix_typed(a[1] as i32 & O_NONBLOCK | 2, a[1] & 15 == 2) as i64,
         200 if un(vm, a[1], a[2]).is_some() => { let n = un(vm, a[1], a[2]).unwrap(); e(vm.ext.files.unix_bind(fd, &n).map(|_| 0)) }
         198 => match vm.host.net_socket(a[0] as i32, a[1] as i32 & 15) { Ok(h) => vm.ext.files.add(OpenFile { kind: FKind::Net(h), pos: 0, flags: a[1] as i32 & O_NONBLOCK | 2, path: String::new() }) as i64, Err(x) => -(x as i64) },
         200 | 201 if net_of(vm, fd).is_none() => 0,
@@ -1323,7 +1320,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             if ns == 0 { vm.proc().waits.remove(&fd); } else { vm.proc().waits.insert(fd, ns); }
             0
         }
-        208 => if opt(a[1], a[2]) { 0 } else { -92 },
+        208 => match sock_err(vm, fd) { 0 if opt(a[1], a[2]) => { if a[3] != 0 && a[4] >= 4 { vm.ext.files.set_option(fd, a[1] as i32, a[2] as i32, r32(a[3]) as u64); } 0 } 0 => -92, x => x },
         210 => match (vm.ext.files.get(fd), net_of(vm, fd)) { (Err(x), _) => -(x as i64), (_, Some(h)) => { vm.host.net_shut(h, a[1] as i32); 0 } (Ok(f), _) => { let r = f.borrow_mut().shut(a[1] as i32); crate::natives::io::wake_io(vm); r } },
         203 => return connect(vm, c, fd, a[1], a[2]),
         204 | 205 if vm.ext.files.unix_end(fd, nr == 205).is_some() => {
@@ -1340,13 +1337,15 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             match (net_of(vm, fd), &to) { (Some(h), Some((ip, p))) => match vm.host.net_send(h, sl(a[1], a[2]), Some((ip, *p))) { Ok(n) => n as i64, Err(x) => -(x as i64) }, _ => return syscall(vm, c, 64, [a[0], a[1], a[2], 0, 0, 0]) }
         }
         207 => return recv(vm, c, fd, a[1], a[2], (a[4], a[5]), a[3]),
+        209 if sock_err(vm, fd) != 0 => sock_err(vm, fd),
         209 if !opt(a[1], a[2]) => -92,
         209 => {
             let v = match (a[1], a[2]) {
                 (1, 4) => net_of(vm, fd).map_or(0, |h| vm.host.net_error(h) as u32),
                 (1, k) if about(vm, fd, k as i32).is_some() => about(vm, fd, k as i32).unwrap(),
-                (1, 7 | 8) => 212992,
-                _ => 0,
+                // Linux says twice what it was asked for
+                (1, 7 | 8) => vm.ext.files.option(fd, 1, a[2] as i32).map_or(212992, |n| (n * 2) as u32),
+                (l, k) => vm.ext.files.option(fd, l as i32, k as i32).unwrap_or(0) as u32,
             };
             if a[4] != 0 { w32(a[4], 4); }
             if a[3] != 0 { w32(a[3], v); }
@@ -1412,9 +1411,18 @@ fn put_addr(p: u64, len: u64, a: &(Vec<u8>, u16)) {
 /// Options of sockets that promise something which never comes here: large datagrams that the kernel cuts up or puts together
 /// (level 17), word about when a packet has left or its memory is free again. An older kernel does not know them either.
 /// What kind of socket this is (SO_TYPE, SO_PROTOCOL). Android asks for that, too: only with datagrams may an app connect on its main thread, because nobody waits for them.
+/// 0 for a socket, else the errno: a file is not a stream socket that happens to have no peer.
+pub fn sock_err(vm: &Vm, fd: i32) -> i64 {
+    match vm.ext.files.get(fd) {
+        Err(x) => -(x as i64),
+        Ok(f) => { let f = f.borrow(); match &f.kind { FKind::Net(_) | FKind::Unix(_) => 0, FKind::Chan(i, o) if f.flags & 3 == 2 && (i.is_some() || o.is_some()) => 0, _ => -88 } }
+    }
+}
 pub fn about(vm: &mut Vm, fd: i32, name: i32) -> Option<u32> {
+    if sock_err(vm, fd) != 0 { return None; }
     let udp = net_of(vm, fd).map(|h| vm.host.net_udp(h));
-    match name { 3 => Some(if udp == Some(true) { 2 } else { 1 }), 38 => Some(udp.map_or(0, |u| if u { 17 } else { 6 })), _ => None }
+    let dgram = vm.ext.files.get(fd).map_or(false, |f| matches!(&f.borrow().kind, FKind::Unix(d) if d.dgram));
+    match name { 3 => Some(if udp == Some(true) || dgram { 2 } else { 1 }), 38 => Some(udp.map_or(0, |u| if u { 17 } else { 6 })), _ => None }
 }
 fn opt(level: u64, name: u64) -> bool { level != 17 && !(level == 1 && matches!(name, 37 | 60 | 61)) }
 /// struct msghdr { name, namelen, iov, iovlen, control, controllen, flags }. A datagram is one piece, in however many parts it comes.

@@ -10,17 +10,18 @@ fn known() { if let Some(d) = folder() { ask("update-desktop-database", &[&d]); 
 /// Be the one for these names, all but those that somebody has already. Returns which.
 pub fn claim(names: &[String], start: &[String]) -> Vec<String> {
     let Some(d) = folder() else { return vec![] };
-    let l: Vec<String> = names.iter().filter(|n| ask("xdg-mime", &["query", "default", &format!("x-scheme-handler/{n}")]).map_or(true, |x| x.is_empty() || x == NAME)).cloned().collect();
+    let l: Vec<String> = names.iter().filter(|n| ask("xdg-mime", &["query", "default", &format!("x-scheme-handler/{n}")]).map_or(true, |x| x.is_empty() || x == NAME || x == "tinydroid-tautan.desktop")).cloned().collect();
     if l.is_empty() { return l; }
     let quote = |x: &String| format!("\"{}\"", x.chars().flat_map(|c| match c { '"' | '`' | '$' => vec!['\\', '\\', c], '\\' => vec!['\\'; 4], '%' => vec!['%', '%'], c => vec![c] }).collect::<String>());
     let t = format!("[Desktop Entry]\nType=Application\nName=Tinydroid\nNoDisplay=true\nExec={} --link %u\nMimeType={}\n", start.iter().map(quote).collect::<Vec<_>>().join(" "), l.iter().map(|n| format!("x-scheme-handler/{n};")).collect::<String>());
     if std::fs::create_dir_all(&d).and_then(|_| std::fs::write(format!("{d}/{NAME}"), t)).is_err() { return vec![]; }
+    let _ = std::fs::remove_file(format!("{d}/tinydroid-tautan.desktop")); // what an older version has left
     known();
     l
 }
 pub fn release(_names: &[String]) {
-    // (the second one is what an older version has left)
-    if let Some(d) = folder() { if [NAME, "tinydroid-link.desktop"].iter().filter(|n| std::fs::remove_file(format!("{d}/{n}")).is_ok()).count() > 0 { known(); } }
+    // (the second one is what an older version has left; a legacy file name, not to be translated)
+    if let Some(d) = folder() { if [NAME, "tinydroid-tautan.desktop"].iter().filter(|n| std::fs::remove_file(format!("{d}/{n}")).is_ok()).count() > 0 { known(); } }
     if let Some((_, p)) = DOOR.lock().unwrap().take() { let _ = std::fs::remove_file(p); }
 }
 /// Where the next one knocks

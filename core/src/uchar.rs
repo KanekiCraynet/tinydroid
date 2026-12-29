@@ -204,11 +204,17 @@ pub fn name(c: u32) -> Option<String> {
 }
 /// The character with this name
 pub fn called(s: &str) -> Option<u32> {
-    let (s, d) = (s.to_ascii_uppercase(), part("unames.icu")?);
+    // a name that is not one must not cost a walk over every character, again and again
+    if s.len() > 128 || !s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'-')) { return None; }
+    let s = s.to_ascii_uppercase();
+    static SEEN: std::sync::Mutex<Option<std::collections::HashMap<String, Option<u32>>>> = std::sync::Mutex::new(None);
+    if let Ok(mut seen) = SEEN.lock() { if let Some(v) = seen.get_or_insert_with(Default::default).get(&s) { return *v; } }
+    let d = part("unames.icu")?;
     let is = |c: &u32| name(*c).as_deref() == Some(s.as_str());
-    if let Some(c) = s.rsplit('-').next().and_then(|n| u32::from_str_radix(n, 16).ok()).filter(is) { return Some(c); }
-    let g = w16(d, 0) + w32(d, w16(d, 0) + 4);
-    (0..w16(d, g)).flat_map(|i| { let a = (w16(d, g + 2 + i * 6) as u32) << 5; a..a + 32 }).chain(0xac00..=0xd7a3).find(is)
+    let found = s.rsplit('-').next().and_then(|n| u32::from_str_radix(n, 16).ok()).filter(is)
+        .or_else(|| { let g = w16(d, 0) + w32(d, w16(d, 0) + 4); (0..w16(d, g)).flat_map(|i| { let a = (w16(d, g + 2 + i * 6) as u32) << 5; a..a + 32 }).chain(0xac00..=0xd7a3).find(is) });
+    if let Ok(mut seen) = SEEN.lock() { let seen = seen.get_or_insert_with(Default::default); if seen.len() >= 1024 { seen.clear(); } seen.insert(s, found); }
+    found
 }
 /// What a pattern can ask of a character, for `has`: a kind, a script or a property that says yes or no, or a property and its value (`Script`, `Greek`)
 pub fn property(name: &str, value: Option<&str>) -> Option<(u32, u32)> {

@@ -547,7 +547,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "press" => { hand!().touch(0, f(1), f(2)); run_for(&mut m, f(3) as u64, false); }
             // how long until the picture of a finger that comes at any moment is there, whatever the device does just then: "finger <many> <x y> <x y> <from> <to>": a tap on the
             // first place gives it work, `from` to `to` ms later one comes to the second
-            "finger" => {
+            "finger" | "jari" => {
                 let (n, mut v) = (f(1).max(1.) as u64, vec![]);
                 for k in 0..n {
                     let t0 = m.vm.host.now();
@@ -568,7 +568,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "release" => { hand!().touch(1, f(1), f(2)); run_for(&mut m, 50, false); }
             "swipe" => { let n = (f(5).max(50.) / 16.) as i32; hand!().touch(0, f(1), f(2)); for k in 1..=n { run_for(&mut m, 16, false); let t = k as f32 / n as f32; hand!().touch(2, f(1) + (f(3) - f(1)) * t, f(2) + (f(4) - f(2)) * t); } hand!().touch(1, f(3), f(4)); run_for(&mut m, 30, false); if opened.is_some() { run_for(&mut m, 600, false); if !opened.as_ref().is_some_and(|t| roam::other(&mut m, t, &mut run_for)) { opened = None; } } }
             // somebody who does not know the app: so many taps, swipes, words and keys at random, always the same ones for the same number. "browse <many> <number> <package>"
-            "browse" => { hand!(); roam::roam(&mut m, &w[1..], &spots, &mut run_for); }
+            "browse" | "jelajah" => { hand!(); roam::roam(&mut m, &w[1..], &spots, &mut run_for); }
             // taps on something and presses back afterwards, if there was something that opened: "open <x> <y>" ... "back"
             // another app, as from the home screen; one that is in front already stays as it is
             "app" => { m.tell("Ltinydroid/Look;", "app(Ljava/lang/String;)V", w.get(1).copied().unwrap_or("")); run_for(&mut m, 100, false); }

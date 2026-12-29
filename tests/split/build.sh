@@ -3,10 +3,12 @@
 # them), and what depends on the screen, the language and the processor. Signed, named as bundletool names them.
 set -e
 O=$(realpath -m "$1"); V=${2:-1}; cd "$(dirname "$0")/../.."; X=tests/split
-B=${BT:-${TOOLS:-$HOME/tinydroid-tools}/android-15}; F=${PF:-${TOOLS:-$HOME/tinydroid-tools}/android-11/android.jar}; K=${KEY:-${TOOLS:-$HOME/tinydroid-tools}/debug.keystore}; T=$(mktemp -d); trap 'rm -rf $T' EXIT
+case "$V" in *[!0-9]*|'') echo "version: not a number: $V" >&2; exit 2;; esac
+[ -n "$TOOLS" ] || { TOOLS=$HOME/tinydroid-tools; [ -d "$TOOLS" ] || TOOLS=${ALAT:-$HOME/tinydroid-alat}; }
+B=${BT:-$TOOLS/android-15}; F=${PF:-$TOOLS/android-11/android.jar}; K=${KEY:-$TOOLS/debug.keystore}; T=$(mktemp -d); trap 'rm -rf $T' EXIT
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 sign() { $B/zipalign -f -p 4 $1 $T/al.apk && java -jar $B/lib/apksigner.jar sign --ks $K --ks-pass pass:android --out $2 $T/al.apk && rm -f $2.idsig; }
-dex() { mkdir -p $T/c$1 $T/d$1; javac -nowarn --release 8 -cp $F:$T/cbase -d $T/c$1 "${@:3}" 2>&1 | grep -A3 error: || true; java -cp $B/lib/d8.jar com.android.tools.r8.D8 --release --min-api 26 --lib $F --classpath $T/cbase --output $T/d$1 $(find $T/c$1 -name "*.class"); (cd $T/d$1 && zip -q $2 classes.dex); }
+dex() { mkdir -p $T/c$1 $T/d$1; javac -nowarn --release 8 -cp $F:$T/cbase -d $T/c$1 "${@:3}" > $T/javac$1.log 2>&1 || { grep -A3 error: $T/javac$1.log; cat $T/javac$1.log; return 1; }; java -cp $B/lib/d8.jar com.android.tools.r8.D8 --release --min-api 26 --lib $F --classpath $T/cbase --output $T/d$1 $(find $T/c$1 -name "*.class"); (cd $T/d$1 && zip -q $2 classes.dex); }
 man() { sed "s/android:versionCode=\"1\"/android:versionCode=\"$V\"/; s/android:versionName=\"1.0\"/android:versionName=\"$V.0\"/; s/SPLIT/$2/" $1 > $T/m.xml; echo $T/m.xml; }
 mkdir -p $O $T/a $T/n $T/p/bin/Data $T/q
 $B/aapt2 compile --dir $X/res -o $T/res.zip
@@ -20,6 +22,17 @@ $B/aapt2 link -o $T/asset.apk -I $F --manifest $(man $X/asset/AndroidManifest.xm
 mkdir -p $T/q/assets/bin/Data; echo base > $T/q/assets/bin/Data/base.txt; (cd $T/q && zip -q $T/base.apk assets/bin/Data/base.txt)
 for a in arm64_v8a:arm64-v8a armeabi_v7a:armeabi-v7a; do
     $B/aapt2 link -o $T/config.${a%:*}.apk -I $F --manifest $(man $X/feature/config.xml ${a%:*}); mkdir -p $T/n/lib/${a#*:}
-    clang --target=aarch64-linux-android30 -O2 -w -fPIC -shared -nostdlib -fuse-ld=lld -Wl,-soname,libsplit.so -o $T/n/lib/${a#*:}/libsplit.so $X/feature/split.c ${LIBS:-${SYS:-image}/system/lib64}/{libandroid,libc}.so; (cd $T/n && zip -q0 $T/config.${a%:*}.apk lib/${a#*:}/*.so)
+    # each processor its own code and its own libraries: a 64-bit library in the 32-bit part is no library at all there
+    if [ ${a%:*} = arm64_v8a ]; then target=aarch64-linux-android30; libs=${LIBS:-${SYS:-image}/system/lib64};
+    else target=armv7a-linux-androideabi30; libs=${SYS:-image}/system/lib; [ -n "$LIBS" ] && libs=$(dirname "$LIBS")/lib; fi
+    if [ -f $libs/libc.so ]; then extra="$libs/libandroid.so $libs/libc.so";
+    else
+        # no 32-bit libraries in the image: link against empty ones with the right names, so the library
+        # still declares what it needs instead of arriving with no dependencies at all
+        mkdir -p $T/stub
+        for l in libandroid.so libc.so; do clang --target=$target -shared -nostdlib -fuse-ld=lld -Wl,-soname,$l -x c /dev/null -o $T/stub/$l; done
+        extra="$T/stub/libandroid.so $T/stub/libc.so -Wl,--allow-shlib-undefined"
+    fi
+    clang --target=$target -O2 -w -fPIC -shared -nostdlib -fuse-ld=lld -Wl,-soname,libsplit.so -o $T/n/lib/${a#*:}/libsplit.so $X/feature/split.c $extra; (cd $T/n && zip -q0 $T/config.${a%:*}.apk lib/${a#*:}/*.so)
 done
 for a in base feature asset config.xhdpi config.ldpi config.in config.fr config.arm64_v8a config.armeabi_v7a; do sign $T/$a.apk $O/$a.apk; done
