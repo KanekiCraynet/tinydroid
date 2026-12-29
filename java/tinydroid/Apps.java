@@ -272,22 +272,104 @@ public final class Apps {
         android.util.Log.e("tinydroid", "cannot restore " + what + " from " + bak + " to " + dest + "; backup kept");
         return false;
     }
+    private static final String[] RECORD = { ".txt", ".png", ".ram", ".end", ".act", ".from" };
     /** What is known about a file, read before an install may overwrite it. A record that is there but cannot be read is not an absent one: rollback must leave it in place, never delete it as if there were none. */
     private static java.util.Map<String, byte[]> snapshot(String file, java.util.Set<String> unreadable) {
         java.util.Map<String, byte[]> record = new java.util.HashMap<>();
-        for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
+        for (String ext : RECORD) {
             File f = new File(DIR, key(file) + ext);
             try { if (f.exists()) record.put(ext, java.nio.file.Files.readAllBytes(f.toPath())); } catch (IOException e) { unreadable.add(ext); android.util.Log.e("tinydroid", "cannot read record " + f + " before install; rollback will leave it in place", e); }
         }
         return record;
     }
-    private static void restoreRecord(String file, java.util.Map<String, byte[]> record, java.util.Set<String> unreadable) {
-        for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
+    /** False when a part that was there could not be written back: the record at `file` is then not the snapshot, and whoever reports the app restored must not claim it whole. */
+    private static boolean restoreRecord(String file, java.util.Map<String, byte[]> record, java.util.Set<String> unreadable) {
+        boolean ok = true;
+        for (String ext : RECORD) {
             File f = new File(DIR, key(file) + ext);
-            if (record.containsKey(ext)) { if (!write(f, record.get(ext))) android.util.Log.e("tinydroid", "cannot restore record " + f); }
+            if (record.containsKey(ext)) { if (!write(f, record.get(ext))) { ok = false; android.util.Log.e("tinydroid", "cannot restore record " + f); } }
             else if (unreadable.contains(ext)) android.util.Log.e("tinydroid", "record " + f + " was unreadable before install; leaving it in place");
             else f.delete();
         }
+        return ok;
+    }
+    /**
+     * State or libraries aside go back only into a place that is empty.
+     * True only when they are back or were genuinely not aside: a failed
+     * move, or a destination that is there meanwhile, keeps the aside
+     * copy whole and answers false, so the app stays blocked instead of
+     * becoming available without its data. The destination is never
+     * overwritten or merged into: either copy could be the one that
+     * matters, and losing the aside one silently is the failure this
+     * guards against.
+     */
+    private static boolean restoreData(File bak, File dest, String what) {
+        if (!bak.exists()) return true;
+        if (dest.exists()) { android.util.Log.e("tinydroid", what + " kept aside at " + bak + "; " + dest + " is there, so it is not restored over it"); return false; }
+        return restore(bak, dest, what);
+    }
+    /** Is any state or libraries backup for this package still aside? */
+    private static boolean dataAside(String pkg) {
+        for (String dir : new String[] { "/data/system/state", "/data/app-lib" }) { File[] f = new File(dir).listFiles(); if (f != null) for (File x : f) if (x.getName().startsWith(pkg + ".place-")) return true; }
+        return false;
+    }
+    /**
+     * An occupant's record, kept beside its backup: recording the new
+     * app overwrites the record at the place, and a recovery in a later
+     * run has no memory of the snapshot placeOne took, so without this
+     * the occupant would come back under the failed app's record.
+     * Lengths in RECORD order: -1 absent, -2 there but unreadable.
+     */
+    private static File occRecordFile(String tag) { return new File(Bundles.IN, tag + "-occupant-record"); }
+    private static boolean keepRecordAside(String tag, java.util.Map<String, byte[]> record, java.util.Set<String> unreadable) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            for (String ext : RECORD) {
+                if (unreadable.contains(ext)) out.writeInt(-2);
+                else if (record.containsKey(ext)) { out.writeInt(record.get(ext).length); out.write(record.get(ext)); }
+                else out.writeInt(-1);
+            }
+            out.flush();
+            return write(occRecordFile(tag), bytes.toByteArray());
+        } catch (IOException e) { android.util.Log.e("tinydroid", "cannot keep occupant record aside at " + occRecordFile(tag), e); return false; }
+    }
+    /** The record kept aside, or null when there is none that can be read whole: recovery then rebuilds it from the restored bytes. */
+    private static java.util.Map<String, byte[]> keptRecord(String tag, java.util.Set<String> unreadable) {
+        File f = occRecordFile(tag);
+        if (!f.exists()) return null;
+        try (DataInputStream in = new DataInputStream(new FileInputStream(f))) {
+            java.util.Map<String, byte[]> record = new java.util.HashMap<>();
+            for (String ext : RECORD) {
+                int n = in.readInt();
+                if (n == -2) unreadable.add(ext);
+                else if (n >= 0) { if (n > 67108864) throw new IOException("record part " + ext + " claims " + n + " bytes"); byte[] b = new byte[n]; in.readFully(b); record.put(ext, b); }
+                else if (n != -1) throw new IOException("record part " + ext + " claims " + n + " bytes");
+            }
+            return record;
+        } catch (IOException e) { android.util.Log.e("tinydroid", "cannot read occupant record kept aside at " + f + "; rebuilding it from the restored occupant", e); return null; }
+    }
+    /**
+     * A recovered occupant gets its own record back: the one kept aside
+     * when there is one, else one rebuilt from its restored bytes.
+     * Rebuilding must not delete a duplicate of the same package that
+     * is installed elsewhere (add() removes duplicates with their
+     * state), and a record that cannot be restored or rebuilt is
+     * dropped rather than left describing the failed app, so a later
+     * lookup parses the occupant afresh instead of trusting it.
+     */
+    private static void occupantRecord(String tag, File dest) {
+        java.util.Set<String> unreadable = new java.util.HashSet<>();
+        java.util.Map<String, byte[]> record = keptRecord(tag, unreadable);
+        if (record != null && restoreRecord(dest.getPath(), record, unreadable)) { rm(occRecordFile(tag)); return; }
+        if (record != null) android.util.Log.e("tinydroid", "occupant record for " + dest + " could not be restored whole; rebuilding it");
+        lost(dest.getPath());
+        String pkg = parsedName(dest.getPath());
+        boolean duplicate = false;
+        if (pkg != null) for (App a : list()) if (a.pkg.equals(pkg) && !a.file.equals(dest.getPath())) duplicate = true;
+        if (duplicate) android.util.Log.e("tinydroid", "recovered occupant " + pkg + " at " + dest + " duplicates an installed copy; its record is left unwritten for a lookup to judge");
+        else if (add(dest.getPath(), true) == null) { lost(dest.getPath()); android.util.Log.e("tinydroid", "recovered occupant at " + dest + " cannot be recorded; kept there without a record"); }
+        rm(occRecordFile(tag));
     }
     private static final Object recovering = new Object();
     private static long asideStamp = Long.MIN_VALUE;
@@ -310,7 +392,7 @@ public final class Apps {
             File stateDir = new File("/data/system/state"), libDir = new File("/data/app-lib");
             long stamp = Bundles.IN.lastModified() ^ stateDir.lastModified() * 31 ^ libDir.lastModified() * 131;
             if (!force && stamp == asideStamp) return new java.util.HashSet<>(asideBlocked);
-            java.util.Set<String> blocked = new java.util.HashSet<>(), oldTags = new java.util.HashSet<>();
+            java.util.Set<String> blocked = new java.util.HashSet<>(), oldTags = new java.util.HashSet<>(), handledTags = new java.util.HashSet<>();
             File[] in = Bundles.IN.listFiles(), states = stateDir.listFiles(), libs = libDir.listFiles();
             if (in != null) for (File bak : in) if (bak.getName().startsWith(".place-") && bak.getName().endsWith("-old")) {
                 String tag = bak.getName().substring(0, bak.getName().length() - "-old".length()); oldTags.add(tag);
@@ -318,18 +400,30 @@ public final class Apps {
                 if (pkg == null) { android.util.Log.e("tinydroid", "cannot tell whose backup " + bak + " is; kept aside"); continue; }
                 File dest = new File(Bundles.IN, bak.isDirectory() ? pkg : pkg + ".apk");
                 if (dest.exists()) { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); continue; }
-                if (!restore(bak, dest, "app " + pkg)) { blocked.add(dest.getPath()); continue; }
+                if (!restore(bak, dest, "app " + pkg)) { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); continue; }
+                handledTags.add(tag);
                 // Its record is written from the restored bytes before its
                 // state and libraries go back: recording clears a
                 // duplicate's state, and that must not be the restored one.
                 if (add(dest.getPath(), true) == null) android.util.Log.e("tinydroid", "restored app " + pkg + " at " + dest + " cannot be read; kept there");
                 File bakState = new File(state(pkg).getPath() + tag), bakLib = new File("/data/app-lib/" + pkg + tag);
-                if (bakState.exists() && !state(pkg).exists()) restore(bakState, state(pkg), "state of " + pkg);
-                else if (bakState.exists()) android.util.Log.e("tinydroid", "state of " + pkg + " kept aside at " + bakState + "; " + state(pkg) + " is there");
-                if (bakLib.exists() && !new File("/data/app-lib/" + pkg).exists()) restore(bakLib, new File("/data/app-lib/" + pkg), "libraries of " + pkg);
-                else if (bakLib.exists()) android.util.Log.e("tinydroid", "libraries of " + pkg + " kept aside at " + bakLib);
-                unknown.remove("\0" + dest.getPath());
-                android.util.Log.w("tinydroid", "restored old app " + pkg + " to " + dest + " from aside backup");
+                // The app is available again only once its state and
+                // libraries are back, or were genuinely not aside. A
+                // restore that fails, or a destination that is there
+                // meanwhile, keeps the aside copy and the block: the
+                // retry below then has something whole to restore, and
+                // no lookup or install treats the app as present
+                // without its data meanwhile.
+                boolean dataBack = restoreData(bakState, state(pkg), "state of " + pkg);
+                dataBack &= restoreData(bakLib, new File("/data/app-lib/" + pkg), "libraries of " + pkg);
+                if (dataBack) {
+                    unknown.remove("\0" + dest.getPath());
+                    android.util.Log.w("tinydroid", "restored old app " + pkg + " to " + dest + " from aside backup");
+                } else {
+                    blocked.add(dest.getPath());
+                    unknown.put("\0" + dest.getPath(), dest.getPath());
+                    android.util.Log.e("tinydroid", "old app " + pkg + " is back at " + dest + " but its state or libraries are still aside; it stays blocked until they can be restored");
+                }
             }
             if (in != null) for (File bak : in) if (bak.getName().startsWith(".place-") && bak.getName().endsWith("-occupant")) {
                 String tag = bak.getName().substring(0, bak.getName().length() - "-occupant".length());
@@ -337,11 +431,38 @@ public final class Apps {
                 String pkg = asidePkg(tag, states, libs); if (pkg == null) pkg = parsedName(bak.getPath());
                 if (pkg == null) { android.util.Log.e("tinydroid", "cannot tell whose occupant backup " + bak + " is; kept aside"); continue; }
                 File dest = new File(Bundles.IN, bak.isDirectory() ? pkg : pkg + ".apk");
-                if (!dest.exists() && restore(bak, dest, "occupant of " + pkg)) { unknown.remove("\0" + dest.getPath()); android.util.Log.w("tinydroid", "restored occupant of " + pkg + " to " + dest + " from aside backup"); }
+                if (dest.exists()) continue; // what is there may be the stranded app or the restored old one; the occupant stays aside, as logged when it stranded
+                if (restore(bak, dest, "occupant of " + pkg)) {
+                    // Its record comes back with it, from aside or
+                    // rebuilt: the record at the place describes the
+                    // failed app that overwrote it, not the occupant.
+                    occupantRecord(tag, dest);
+                    unknown.remove("\0" + dest.getPath());
+                    android.util.Log.w("tinydroid", "restored occupant of " + pkg + " to " + dest + " from aside backup");
+                } else { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); }
             }
-            // State or libraries aside whose app backup already went back.
-            if (states != null) for (File bak : states) { int at = bak.getName().indexOf(".place-"); if (at <= 0) continue; String pkg = bak.getName().substring(0, at), tag = bak.getName().substring(at); if (!new File(Bundles.IN, tag + "-old").exists() && !state(pkg).exists()) restore(bak, state(pkg), "state of " + pkg); }
-            if (libs != null) for (File bak : libs) { int at = bak.getName().indexOf(".place-"); if (at <= 0) continue; String pkg = bak.getName().substring(0, at), tag = bak.getName().substring(at); if (!new File(Bundles.IN, tag + "-old").exists() && !new File("/data/app-lib/" + pkg).exists()) restore(bak, new File("/data/app-lib/" + pkg), "libraries of " + pkg); }
+            // State or libraries aside whose app backup already went back:
+            // the retry for a restore that failed, or whose destination
+            // was there, when the app itself was recovered. A destination
+            // that is still there is not skipped silently: the aside copy
+            // stays whole, the app stays blocked and unknown, and only a
+            // restore that lands (or no backup at all) clears that.
+            if (states != null) for (File bak : states) {
+                int at = bak.getName().indexOf(".place-"); if (at <= 0) continue;
+                String pkg = bak.getName().substring(0, at), tag = bak.getName().substring(at);
+                if (!bak.exists() || handledTags.contains(tag) || new File(Bundles.IN, tag + "-old").exists()) continue;
+                File dest = new File(Bundles.IN, pkg); if (!dest.exists()) dest = new File(Bundles.IN, pkg + ".apk");
+                if (restoreData(bak, state(pkg), "state of " + pkg)) { if (!dataAside(pkg)) unknown.remove("\0" + dest.getPath()); }
+                else { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); }
+            }
+            if (libs != null) for (File bak : libs) {
+                int at = bak.getName().indexOf(".place-"); if (at <= 0) continue;
+                String pkg = bak.getName().substring(0, at), tag = bak.getName().substring(at);
+                if (!bak.exists() || handledTags.contains(tag) || new File(Bundles.IN, tag + "-old").exists()) continue;
+                File dest = new File(Bundles.IN, pkg); if (!dest.exists()) dest = new File(Bundles.IN, pkg + ".apk");
+                if (restoreData(bak, new File("/data/app-lib/" + pkg), "libraries of " + pkg)) { if (!dataAside(pkg)) unknown.remove("\0" + dest.getPath()); }
+                else { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); }
+            }
             asideStamp = Bundles.IN.lastModified() ^ stateDir.lastModified() * 31 ^ libDir.lastModified() * 131;
             asideBlocked = blocked;
             return new java.util.HashSet<>(blocked);
@@ -419,9 +540,26 @@ public final class Apps {
         } catch (Throwable e) { android.util.Log.w("tinydroid", "cannot install " + apk, e); unstage(apk, stage, parts); return null; }
         // The old app waits aside, whole, until the new one is known good.
         File bakState = new File(state(pkg).getPath() + tag), bakLib = new File("/data/app-lib/" + pkg + tag), bakFile = new File(Bundles.IN, tag + "-old"), bakOccupant = new File(Bundles.IN, tag + "-occupant");
-        java.util.Set<String> unreadable = new java.util.HashSet<>(), occUnreadable = new java.util.HashSet<>();
+        java.util.Set<String> unreadable = new java.util.HashSet<>(), occUnreadable = new java.util.HashSet<>(), destUnreadable = new java.util.HashSet<>();
         java.util.Map<String, byte[]> record = old == null ? new java.util.HashMap<>() : snapshot(old.file, unreadable);
         java.util.Map<String, byte[]> occRecord = occupant ? snapshot(to.getPath(), occUnreadable) : new java.util.HashMap<>();
+        // The destination's record is snapshotted always, first install
+        // included: recording the new app writes its icon and filters
+        // before it can fail, and rollback must restore what was at the
+        // place or remove what the failed attempt wrote, never leave a
+        // record describing an app that is not there. Where the old app
+        // or the occupant already is the destination, their snapshot is
+        // that record.
+        java.util.Map<String, byte[]> destRecord;
+        if (occupant) { destRecord = occRecord; destUnreadable = occUnreadable; }
+        else if (old != null && old.file.equals(to.getPath())) { destRecord = record; destUnreadable = unreadable; }
+        else destRecord = snapshot(to.getPath(), destUnreadable);
+        // The occupant's record also goes aside on disk, before recording
+        // overwrites it: if the occupant cannot come back now, a later
+        // recovery restores the record with it instead of leaving the
+        // failed app's record at its place. Failing to keep it is not
+        // fatal: recovery rebuilds it from the occupant's bytes.
+        if (occupant && !keepRecordAside(tag, occRecord, occUnreadable)) android.util.Log.e("tinydroid", "occupant record for " + to + " could not be kept aside; recovery will rebuild it");
         boolean stateAside = old == null || moveAside(state(pkg), bakState);
         boolean libAside = old == null || moveAside(new File("/data/app-lib/" + pkg), bakLib);
         boolean fileAside = old == null || Store.move(new File(old.file), bakFile);
@@ -492,6 +630,19 @@ public final class Apps {
             // Keyed by stamp where one can be had, so the entry stands
             // while those exact bytes are there and only then.
             if (!clear) { String stamp = stamp(to.getPath(), new File(Bundles.base(to.getPath()))); unknown.put(stamp != null ? stamp : "\0" + to.getPath(), to.getPath()); }
+            // The destination's record goes back to what it was, or
+            // goes away where there was none: a failed first install
+            // that wrote an icon and filters before failing leaves no
+            // record behind. Stranded at `to`, neither the snapshot
+            // (which describes what was displaced) nor the partial
+            // record the failed attempt wrote may describe the bytes
+            // that are there, so the record is dropped -- except a
+            // part that was unreadable before, which is left in place
+            // as snapshot() promised -- and a lookup parses the
+            // stranded app afresh. The old app's and occupant's own
+            // records are restored below, or kept aside with them.
+            if (clear) restoreRecord(to.getPath(), destRecord, destUnreadable);
+            else for (String ext : RECORD) if (!destUnreadable.contains(ext)) new File(DIR, key(to.getPath()) + ext).delete();
             if (old != null) {
                 // Restoring the old backup into a `to` that still holds
                 // stranded parts of the new app would merge the two into
@@ -517,15 +668,25 @@ public final class Apps {
                 }
             }
             if (occupant) {
-                if (occAside && clear) { if (restore(bakOccupant, to, "occupant of " + pkg)) restoreRecord(to.getPath(), occRecord, occUnreadable); }
-                else if (occAside) { unknown.put("\0" + to.getPath(), to.getPath()); android.util.Log.e("tinydroid", "occupant of " + pkg + " kept aside at " + bakOccupant + " until stranded " + to + " is cleared"); }
-                else if (bakOccupant.exists() && !to.exists()) restore(bakOccupant, to, "occupant of " + pkg);
-                else if (bakOccupant.exists()) android.util.Log.e("tinydroid", "partial occupant copy kept at " + bakOccupant + "; occupant still at " + to);
+                if (occAside && clear) {
+                    if (restore(bakOccupant, to, "occupant of " + pkg)) { restoreRecord(to.getPath(), occRecord, occUnreadable); rm(occRecordFile(tag)); }
+                    else { unknown.put("\0" + to.getPath(), to.getPath()); android.util.Log.e("tinydroid", "occupant of " + pkg + " kept aside at " + bakOccupant + " with its record at " + occRecordFile(tag) + " until it can be restored"); }
+                }
+                else if (occAside) { unknown.put("\0" + to.getPath(), to.getPath()); android.util.Log.e("tinydroid", "occupant of " + pkg + " kept aside at " + bakOccupant + " with its record at " + occRecordFile(tag) + " until stranded " + to + " is cleared"); }
+                else {
+                    // The occupant never left its place, so its record
+                    // was never overwritten and the aside copy of it
+                    // has nothing to restore.
+                    rm(occRecordFile(tag));
+                    if (bakOccupant.exists() && !to.exists()) restore(bakOccupant, to, "occupant of " + pkg);
+                    else if (bakOccupant.exists()) android.util.Log.e("tinydroid", "partial occupant copy kept at " + bakOccupant + "; occupant still at " + to);
+                }
             }
             return null;
         }
         rm(stage);
         rm(bakOccupant);
+        rm(occRecordFile(tag));
         if (old != null) { rm(bakState); rm(bakLib); rm(bakFile); if (!old.file.equals(to.getPath())) lost(old.file); }
         if (from != null) write(new File(DIR, key(a.file) + ".from"), from.getBytes());
         turn++;
@@ -666,7 +827,7 @@ public final class Apps {
     /** What is known about a file is not true any more. */
     static void forget(App a) { lost(a.file); }
     /** What is known about an app that is not there any more, or not as it was */
-    static void lost(String file) { for (String e : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) new File(DIR, key(file) + e).delete(); }
+    static void lost(String file) { for (String e : RECORD) new File(DIR, key(file) + e).delete(); }
     public static void remove(App a) {
         clear(a);
         rm(new File("/data/app-lib/" + a.pkg));
