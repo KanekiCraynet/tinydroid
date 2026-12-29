@@ -91,6 +91,8 @@ public final class Apps {
     private static final java.util.Set<String> failed = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     /** Package names of fresh files already parsed, by the same stamp: a miss must not parse them again either. */
     private static final java.util.Map<String, String> names = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
+    /** Stamps already worked out, by path: identity of the file as it was, then its stamp ("" for none). */
+    private static final java.util.Map<String, String[]> stamps = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     /**
      * What a fresh file is, for the caches above: its path, the size of the whole
      * bundle, and a hash of the base APK's central directory -- every entry's
@@ -105,6 +107,24 @@ public final class Apps {
      * fingerprint: the file is then parsed uncached, never skipped.
      */
     private static String stamp(String f, File base) {
+        // Opening the zip on every miss is the cost the caches exist to avoid, so
+        // a stamp is reused while the file is the same file: same inode, size and
+        // bundle size, and same change time, which no writer can preserve --
+        // replacing the contents in place moves it even when the modification
+        // time is put back. Where change time cannot be asked, nothing is reused.
+        String identity = null;
+        try {
+            java.nio.file.Path p = base.toPath();
+            java.nio.file.attribute.BasicFileAttributes a = java.nio.file.Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class);
+            identity = a.fileKey() + " " + a.size() + " " + Bundles.size(f) + " " + java.nio.file.Files.getAttribute(p, "unix:ctime");
+            String[] known = stamps.get(f);
+            if (known != null && known[0].equals(identity)) return known[1].isEmpty() ? null : known[1];
+        } catch (Exception e) { identity = null; }
+        String stamp = fingerprint(f, base);
+        if (identity != null) stamps.put(f, new String[] { identity, stamp == null ? "" : stamp });
+        return stamp;
+    }
+    private static String fingerprint(String f, File base) {
         try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(base)) {
             if (z.getEntry("AndroidManifest.xml") == null) return null;
             java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256");
@@ -123,6 +143,7 @@ public final class Apps {
         } catch (Exception e) { return null; }
     }
     static App find(String pkg) {
+        if (pkg == null) return null;
         for (App a : list()) if (a.pkg.equals(pkg)) return a;
         // An APK lent for this run (--app) is installed from the moment the
         // device starts, but nobody has looked into it yet: the first app
