@@ -373,7 +373,32 @@ public final class Apps {
     }
     private static final Object recovering = new Object();
     private static long asideStamp = Long.MIN_VALUE;
+    private static boolean asideCached;
     private static java.util.Set<String> asideBlocked = new java.util.HashSet<>();
+    /** A restored backup add() refused to record, by its place: when recording it may be tried again. It stays blocked and unknown meanwhile, its state and libraries stay aside, and a lookup must not toast the same refusal on every miss. */
+    private static final java.util.Map<String, Long> asideRefused = new java.util.HashMap<>();
+    /**
+     * Is the app at `dest` recorded as `pkg`, recording it now if not?
+     * False when recording is refused, or was refused so recently that
+     * trying again would only toast the same refusal: whoever holds its
+     * state or libraries aside must keep them aside and the place
+     * blocked, because recording a duplicate elsewhere removes the
+     * state and libraries at the place, and a refused app is not
+     * installed however whole its bytes are. A forced recovery (an
+     * install attempt) tries at once, refusal or not.
+     */
+    private static boolean recordAside(File dest, String pkg, boolean force, java.util.Set<String> tried) {
+        App known = load(dest);
+        if (known != null && known.pkg.equals(pkg)) { asideRefused.remove(dest.getPath()); return true; }
+        if (!tried.add(dest.getPath())) return false; // already refused in this recovery: one attempt, one toast
+        Long again = asideRefused.get(dest.getPath());
+        if (!force && again != null && again > System.currentTimeMillis()) return false;
+        String there = parsedName(dest.getPath());
+        App a = there == null || there.equals(pkg) ? add(dest.getPath(), true) : null;
+        if (a != null && pkg.equals(a.pkg)) { asideRefused.remove(dest.getPath()); return true; }
+        asideRefused.put(dest.getPath(), System.currentTimeMillis() + 60000);
+        return false;
+    }
     /** Which package a ".place-..." backup belongs to, from its state or libraries aside. Null when neither is there. */
     private static String asidePkg(String tag, File[] states, File[] libs) {
         for (File[] dir : new File[][] { states, libs }) if (dir != null) for (File f : dir) if (f.getName().endsWith(tag) && f.getName().length() > tag.length()) return f.getName().substring(0, f.getName().length() - tag.length());
@@ -391,8 +416,8 @@ public final class Apps {
         synchronized (recovering) {
             File stateDir = new File("/data/system/state"), libDir = new File("/data/app-lib");
             long stamp = Bundles.IN.lastModified() ^ stateDir.lastModified() * 31 ^ libDir.lastModified() * 131;
-            if (!force && stamp == asideStamp) return new java.util.HashSet<>(asideBlocked);
-            java.util.Set<String> blocked = new java.util.HashSet<>(), oldTags = new java.util.HashSet<>(), handledTags = new java.util.HashSet<>();
+            if (!force && asideCached && stamp == asideStamp) return new java.util.HashSet<>(asideBlocked);
+            java.util.Set<String> blocked = new java.util.HashSet<>(), oldTags = new java.util.HashSet<>(), handledTags = new java.util.HashSet<>(), triedRecord = new java.util.HashSet<>();
             File[] in = Bundles.IN.listFiles(), states = stateDir.listFiles(), libs = libDir.listFiles();
             if (in != null) for (File bak : in) if (bak.getName().startsWith(".place-") && bak.getName().endsWith("-old")) {
                 String tag = bak.getName().substring(0, bak.getName().length() - "-old".length()); oldTags.add(tag);
@@ -405,7 +430,18 @@ public final class Apps {
                 // Its record is written from the restored bytes before its
                 // state and libraries go back: recording clears a
                 // duplicate's state, and that must not be the restored one.
-                if (add(dest.getPath(), true) == null) android.util.Log.e("tinydroid", "restored app " + pkg + " at " + dest + " cannot be read; kept there");
+                // A recording that is refused is not a restoration: the
+                // place stays blocked and unknown, the state and
+                // libraries stay aside whole, and nothing is logged as
+                // restored. recordAside retries the recording later;
+                // handledTags only keeps this call's retry loops below
+                // from restoring the data under an unrecorded app.
+                if (!recordAside(dest, pkg, force, triedRecord)) {
+                    blocked.add(dest.getPath());
+                    unknown.put("\0" + dest.getPath(), dest.getPath());
+                    android.util.Log.e("tinydroid", "restored app " + pkg + " at " + dest + " cannot be recorded; it stays blocked and its state and libraries stay aside");
+                    continue;
+                }
                 File bakState = new File(state(pkg).getPath() + tag), bakLib = new File("/data/app-lib/" + pkg + tag);
                 // The app is available again only once its state and
                 // libraries are back, or were genuinely not aside. A
@@ -441,6 +477,17 @@ public final class Apps {
                     android.util.Log.w("tinydroid", "restored occupant of " + pkg + " to " + dest + " from aside backup");
                 } else { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); }
             }
+            // A restored backup whose recording was refused, with no
+            // state or libraries aside for the retry loops below to
+            // meet: the place stays blocked and unknown until the
+            // recording lands, however the directories' times stand.
+            for (String path : new ArrayList<>(asideRefused.keySet())) {
+                File dest = new File(path);
+                if (!dest.exists()) { asideRefused.remove(path); continue; }
+                String name = dest.getName(), pkg = name.endsWith(".apk") ? name.substring(0, name.length() - ".apk".length()) : name;
+                if (recordAside(dest, pkg, force, triedRecord)) { if (!dataAside(pkg)) unknown.remove("\0" + path); }
+                else { blocked.add(path); unknown.put("\0" + path, path); }
+            }
             // State or libraries aside whose app backup already went back:
             // the retry for a restore that failed, or whose destination
             // was there, when the app itself was recovered. A destination
@@ -452,6 +499,10 @@ public final class Apps {
                 String pkg = bak.getName().substring(0, at), tag = bak.getName().substring(at);
                 if (!bak.exists() || handledTags.contains(tag) || new File(Bundles.IN, tag + "-old").exists()) continue;
                 File dest = new File(Bundles.IN, pkg); if (!dest.exists()) dest = new File(Bundles.IN, pkg + ".apk");
+                // Data goes back only under a recorded app: under a
+                // refused one it stays aside, blocked and unknown,
+                // until the recording lands (recordAside retries it).
+                if (dest.exists() && !recordAside(dest, pkg, force, triedRecord)) { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); continue; }
                 if (restoreData(bak, state(pkg), "state of " + pkg)) { if (!dataAside(pkg)) unknown.remove("\0" + dest.getPath()); }
                 else { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); }
             }
@@ -460,10 +511,18 @@ public final class Apps {
                 String pkg = bak.getName().substring(0, at), tag = bak.getName().substring(at);
                 if (!bak.exists() || handledTags.contains(tag) || new File(Bundles.IN, tag + "-old").exists()) continue;
                 File dest = new File(Bundles.IN, pkg); if (!dest.exists()) dest = new File(Bundles.IN, pkg + ".apk");
+                if (dest.exists() && !recordAside(dest, pkg, force, triedRecord)) { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); continue; }
                 if (restoreData(bak, new File("/data/app-lib/" + pkg), "libraries of " + pkg)) { if (!dataAside(pkg)) unknown.remove("\0" + dest.getPath()); }
                 else { blocked.add(dest.getPath()); unknown.put("\0" + dest.getPath(), dest.getPath()); }
             }
             asideStamp = Bundles.IN.lastModified() ^ stateDir.lastModified() * 31 ^ libDir.lastModified() * 131;
+            // The stamp is cached only when recovery finished: while
+            // anything is blocked -- a restore that failed, a recording
+            // refused -- a later lookup retries it even when no
+            // directory time has moved, instead of answering the
+            // cached blocked set forever. A refused recording is
+            // throttled in recordAside, so retrying is not re-toasting.
+            asideCached = blocked.isEmpty();
             asideBlocked = blocked;
             return new java.util.HashSet<>(blocked);
         }
