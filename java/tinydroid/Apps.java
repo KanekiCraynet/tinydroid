@@ -91,6 +91,8 @@ public final class Apps {
     private static final java.util.Set<String> failed = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     /** Package names of fresh files already parsed, by the same stamp: a miss must not parse them again either. */
     private static final java.util.Map<String, String> names = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
+    /** When a file that failed transiently may be tried again, by stamp: retryable, but not on every miss. */
+    private static final java.util.Map<String, Long> retry = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     /**
      * What a fresh file is, for the caches above. Length and modification time
      * alone would survive a file replaced in place with another app of the same
@@ -156,13 +158,17 @@ public final class Apps {
                     File base = new File(Bundles.base(f));
                     String stamp = stamp(f, base);
                     if (stamp != null && failed.contains(stamp)) continue;
+                    Long again = stamp == null ? null : retry.get(stamp);
+                    if (again != null && again > System.currentTimeMillis()) continue;
                     String name = stamp == null ? null : names.get(stamp);
                     if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) names.put(stamp, name); }
                     // Only a parse failure is a property of the file. Anything else
                     // (out of memory, a transient read error) may pass next time, so
-                    // it is not negative-cached against the unchanged APK.
+                    // it is not negative-cached against the unchanged APK -- but a
+                    // file that keeps exhausting memory must not be reparsed on
+                    // every unrelated miss either, so it rests for a minute.
                     catch (PackageParser.PackageParserException e) { if (stamp != null) failed.add(stamp); continue; }
-                    catch (Throwable e) { continue; }
+                    catch (Throwable e) { if (stamp != null) retry.put(stamp, System.currentTimeMillis() + 60000); continue; }
                     if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
                     // add() can fail transiently (icon, assets, writing what is known)
                     // after a successful parse: that is not a parse failure, so it is
