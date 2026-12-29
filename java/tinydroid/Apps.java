@@ -85,7 +85,10 @@ public final class Apps {
         if (n != null) for (String s : n) { String f = Bundles.IN + "/" + s; if (!s.startsWith(".") && Bundles.named(s) && !Bundles.tried.contains(f)) l.add(f.equals(Bundles.wanted) ? 0 : l.size(), f); }
         return l;
     }
-    private static boolean looking;
+    private static final Object scanning = new Object();
+    private static final ThreadLocal<Boolean> looking = new ThreadLocal<>();
+    /** Files that could not be looked into, as they were then: a miss must not parse them again. */
+    private static final java.util.Set<String> failed = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     static App find(String pkg) {
         for (App a : list()) if (a.pkg.equals(pkg)) return a;
         // An APK lent for this run (--app) is installed from the moment the
@@ -93,10 +96,26 @@ public final class Apps {
         // that asks for it by name must find it, not only adb or the home
         // screen after they have scanned. (Play services asked for this
         // way on a fresh device answered "not implemented".)
-        if (looking) return null;
-        looking = true;
-        try { for (String f : fresh()) { App a = add(f); if (a != null && a.pkg.equals(pkg)) return a; } }
-        finally { looking = false; }
+        if (Boolean.TRUE.equals(looking.get())) return null;
+        // Another thread may be looking already: wait for it, then ask again,
+        // rather than answering that the app is not there.
+        synchronized (scanning) {
+            for (App a : list()) if (a.pkg.equals(pkg)) return a;
+            looking.set(true);
+            try {
+                for (String f : fresh()) {
+                    if (Bundles.named(f)) continue; // an archive is installed by opening it, not by a lookup
+                    String stamp = f + " " + Bundles.size(f) + " " + new File(f).lastModified();
+                    if (failed.contains(stamp)) continue;
+                    String name;
+                    try { name = new PackageParser().parsePackage(new File(Bundles.base(f)), 0).packageName; }
+                    catch (Throwable e) { failed.add(stamp); continue; }
+                    if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
+                    App a = add(f);
+                    if (a == null) failed.add(stamp); else if (a.pkg.equals(pkg)) return a;
+                }
+            } finally { looking.remove(); }
+        }
         return null;
     }
 
