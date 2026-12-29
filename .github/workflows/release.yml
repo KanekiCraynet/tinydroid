@@ -38,8 +38,11 @@ jobs:
     uses: ./.github/workflows/windows.yml
     with: { tag: '${{ needs.packages.outputs.tag }}' }
 
+  test:
+    uses: ./.github/workflows/test.yml
+
   publish:
-    needs: [packages, windows]
+    needs: [packages, windows, test]
     runs-on: ubuntu-24.04
     steps:
       - run: gh release edit '${{ needs.packages.outputs.tag }}' --draft=false --latest

@@ -4,8 +4,9 @@ on:
   push: { branches: [main] }
   pull_request:
   public:
+  workflow_call:
 permissions: { contents: read }
-concurrency: { group: "test-${{ github.event.pull_request.number || github.ref }}", cancel-in-progress: true }
+concurrency: { group: "test-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}", cancel-in-progress: true }
 
 jobs:
   linux:
@@ -54,34 +55,8 @@ jobs:
       - run: cargo build --profile quick -p tinydroid
       - if: startsWith(matrix.groups, 'lang')
         run: cargo test --profile quick -p tinydroid-core --lib
-      # Stacked rename chunks: intermediate trees are intentionally incomplete
-      # (production and tests rename in separate chunks), so they run build +
-      # lang here; the final chunk and main run the full groups.
-      - name: tests (full on final chunk/main, lang on intermediate chunks)
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-          REF: ${{ github.ref }}
-          TEST_GROUPS: ${{ matrix.groups }}
-        run: |
-          if [ "$HEAD_REF" = "split/5-tests-c" ] || [ "$REF" = "refs/heads/main" ]; then
-            # the runner was renamed mid-stack; main before the split still has the old name and the old group names
-            if [ -f tests/all.sh ]; then bash tests/all.sh $TEST_GROUPS;
-            else
-              old=""
-              for g in $TEST_GROUPS; do
-                case "$g" in
-                  split) old="$old bagian";; link) old="$old tautan";; leave) old="$old pergi";;
-                  kill) old="$old mati";; broken) old="$old rusak";; save) old="$old simpan";;
-                  save-broken) old="$old simpan-rusak";; patch) old="$old tambal";; random) old="$old acak";;
-                  plain) ;; # that group does not exist in the old tree yet
-                  *) old="$old $g";;
-                esac
-              done
-              bash tests/semua.sh $old
-            fi
-          else
-            echo "intermediate stacked chunk: build + core unit tests only, full suite on final chunk"
-          fi
+      - name: tests ${{ matrix.groups }}
+        run: bash tests/all.sh ${{ matrix.groups }}
       - if: failure()
         run: grep -a FAILED target/tes/*.log target/test/*.log 2>/dev/null; tail -n 40 target/tes/*.log target/test/*.log 2>/dev/null; true
 
