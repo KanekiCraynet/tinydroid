@@ -25,11 +25,15 @@ pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet
-struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool }
+struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, frag: Option<(u8, Vec<u8>)> }
+/// The largest message the page may send in one piece or in fragments.
+/// File pieces are 32 KiB; this leaves room for a large pasted text and
+/// bounds what one client can make the host hold.
+const MAX_MESSAGE: usize = 4 << 20;
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, frag: None } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
@@ -42,7 +46,9 @@ impl Client {
         let mut b = [0u8; 16384];
         // not through `std`: what waits in `out` may be locked by cold.rs, and the system does not open it
         let h = raw(&self.s);
-        loop { match sock::recv(h, &mut b, false) { Ok((0, _)) => return false, Ok((n, _)) => self.inp.extend_from_slice(&b[..n]), Err(11) => break, Err(4) => {} Err(_) => return false } }
+        // What has not been understood yet stays bounded; the rest waits
+        // in the socket until pump() has taken the messages out of inp.
+        while self.inp.len() <= MAX_MESSAGE { match sock::recv(h, &mut b, false) { Ok((0, _)) => return false, Ok((n, _)) => self.inp.extend_from_slice(&b[..n]), Err(11) => break, Err(4) => {} Err(_) => return false } }
         while !self.out.is_empty() { match sock::send(h, &self.out) { Ok(0) => return false, Ok(n) => { self.out.drain(..n); } Err(11) => break, Err(4) => {} Err(_) => return false } }
         true
     }
@@ -65,15 +71,43 @@ impl Client {
         }
         true
     }
-    fn next(&mut self) -> Option<(u8, Vec<u8>)> {
-        let b = &self.inp;
-        if b.len() < 6 { return None; }
-        let (n, h) = match b[1] & 127 { 126 => (u16::from_be_bytes([b[2], b[3]]) as usize, 4), 127 => return None, n => (n as usize, 2) };
-        if b[1] & 128 == 0 || b.len() < h + 4 + n { return None; }
-        let k: [u8; 4] = b[h..h + 4].try_into().unwrap();
-        let r = (b[0] & 15, b[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect());
-        self.inp.drain(..h + 4 + n);
-        Some(r)
+    /// One whole message: Ok(None) while it is still arriving, Err when
+    /// the client broke the protocol or sent more than MAX_MESSAGE, so
+    /// the connection closes instead of wedging on the frame forever.
+    fn next(&mut self) -> Result<Option<(u8, Vec<u8>)>, ()> {
+        loop {
+            let b = &self.inp;
+            if b.len() < 2 { return Ok(None); }
+            let (fin, op) = (b[0] & 128 != 0, b[0] & 15);
+            if b[0] & 0x70 != 0 || b[1] & 128 == 0 { return Err(()); } // no extensions, and a client masks
+            let (n, h) = match b[1] & 127 {
+                126 => { if b.len() < 4 { return Ok(None); } (u16::from_be_bytes([b[2], b[3]]) as u64, 4) }
+                127 => { if b.len() < 10 { return Ok(None); } (u64::from_be_bytes(b[2..10].try_into().unwrap()), 10) }
+                n => (n as u64, 2),
+            };
+            if n > MAX_MESSAGE as u64 || op >= 8 && (!fin || n > 125) { return Err(()); }
+            let n = n as usize;
+            if b.len() < h + 4 + n { return Ok(None); }
+            let k: [u8; 4] = b[h..h + 4].try_into().unwrap();
+            let d: Vec<u8> = b[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect();
+            self.inp.drain(..h + 4 + n);
+            match op {
+                8..=10 => return Ok(Some((op, d))), // control frames may sit between fragments
+                0 => {
+                    let Some((first, mut whole)) = self.frag.take() else { return Err(()) };
+                    if whole.len() + d.len() > MAX_MESSAGE { return Err(()); }
+                    whole.extend(d);
+                    if fin { return Ok(Some((first, whole))); }
+                    self.frag = Some((first, whole));
+                }
+                1 | 2 => {
+                    if self.frag.is_some() { return Err(()); }
+                    if fin { return Ok(Some((op, d))); }
+                    self.frag = Some((op, d));
+                }
+                _ => return Err(()),
+            }
+        }
     }
 }
 impl Gift {
@@ -130,7 +164,8 @@ impl Serve {
         let c = match &mut self.c { Some(c) => c, None => return };
         if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
         let mut ok = c.flow();
-        while let Some((op, d)) = c.next() {
+        loop {
+            let (op, d) = match c.next() { Ok(Some(m)) => m, Ok(None) => break, Err(()) => { ok = false; break; } };
             if op == 8 { ok = false; break; }
             if op == 2 {
                 // a piece of a file; the page sends the next one when this one is written
@@ -176,5 +211,55 @@ impl Serve {
         // what the system does not take at once would have to stay here: rather wait a moment
         for _ in 0..50 { if !c.flow() || c.out.len() < 128 << 10 { break; } crate::os::sock::wait(&[(raw(&c.s), true)], 4_000_000); }
         if c.out.is_empty() { c.out = vec![]; }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn client(inp: Vec<u8>) -> Client {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let s = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let mut c = Client::new(s, true);
+        c.inp = inp;
+        c
+    }
+    fn frame(fin: bool, op: u8, d: &[u8]) -> Vec<u8> {
+        let k = [1u8, 2, 3, 4];
+        let mut o = vec![if fin { 0x80 } else { 0 } | op];
+        match d.len() {
+            n if n < 126 => o.push(0x80 | n as u8),
+            n if n < 65536 => { o.push(0x80 | 126); o.extend((n as u16).to_be_bytes()); }
+            n => { o.push(0x80 | 127); o.extend((n as u64).to_be_bytes()); }
+        }
+        o.extend(k);
+        o.extend(d.iter().enumerate().map(|(i, x)| x ^ k[i % 4]));
+        o
+    }
+    #[test]
+    fn large_and_fragmented() {
+        let big = vec![b'x'; 200_000];
+        let mut c = client(frame(true, 1, &big));
+        assert_eq!(c.next(), Ok(Some((1, big))));
+        let mut inp = frame(false, 1, b"hel");
+        inp.extend(frame(true, 9, b""));
+        inp.extend(frame(false, 0, b"lo "));
+        inp.extend(frame(true, 0, b"world"));
+        let mut c = client(inp);
+        assert_eq!(c.next(), Ok(Some((9, vec![]))));
+        assert_eq!(c.next(), Ok(Some((1, b"hello world".to_vec()))));
+        assert_eq!(c.next(), Ok(None));
+    }
+    #[test]
+    fn wedges_become_closes() {
+        // a header promising more than the bound, unmasked, and a
+        // continuation with nothing before it: Err, never Ok(None) forever
+        let mut inp = vec![0x81, 0xff];
+        inp.extend(((MAX_MESSAGE + 1) as u64).to_be_bytes());
+        assert_eq!(client(inp).next(), Err(()));
+        assert_eq!(client(vec![0x81, 0x02, b'h', b'i']).next(), Err(()));
+        assert_eq!(client(frame(true, 0, b"orphan")).next(), Err(()));
+        let mut inp = frame(false, 1, &vec![0; MAX_MESSAGE - 1]);
+        inp.extend(frame(true, 0, b"too much"));
+        assert_eq!(client(inp).next(), Err(()));
     }
 }
