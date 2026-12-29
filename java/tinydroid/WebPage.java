@@ -314,7 +314,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     /** An aborted load still hears the paired page callbacks, as in none(). */
     private void abort(String u) {
         if (c == null) return;
-        WebEngine.main.post(() -> { if (c != null) { c.onPageStarted(v, u, null); error(u, "net::ERR_ABORTED", true); if (c != null) c.onPageFinished(v, u); } });
+        int gen = cancelGen;
+        WebEngine.main.post(() -> { if (gen == cancelGen && c != null) { c.onPageStarted(v, u, null); error(u, "net::ERR_ABORTED", true); if (c != null) c.onPageFinished(v, u); } });
     }
     /** The account-setup flow itself (microG/Google services), not an arbitrary host app. */
     private boolean setupCaller() { return "com.google.android.gms".equals(v.getContext().getPackageName()); }
