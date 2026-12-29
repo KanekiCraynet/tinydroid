@@ -59,7 +59,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         see(x);
     }
     private void see(boolean x) {
-        if (x && url != null && setup(url)) { if (setupCaller() && !given.containsKey(url) && !(want != null && want.data != null)) cancel(url); } // setup never hands off
+        if (x && url != null && setup(url)) { if (setupCaller() && !given.containsKey(url) && !(want != null && want.data != null) && !(mine != null && mine.data != null)) cancel(url); } // setup never hands off; a page the app itself gave as text is not a setup load
         else if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
         if (x && n == 0 && (want != null || url != null) && !broken) begin();
         if (x == seen) return;
@@ -252,7 +252,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         cancelGen++; // any superseding load voids a queued cancellation
         // OAuth / sign-in must not run in an embedded WebView (Google secure-browser
         // policy, RFC 8252 external user-agent): hand it to the real browser instead.
-        // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries
+        // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries.
+        // Setup is the exception, POST included: it cannot complete embedded either, so it is cancelled/aborted below.
         if (w.data == null && setup(w.url)) { want = null; url = w.url; if (setupCaller()) cancel(w.url); else abort(w.url); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { handed = null; outside(w.url); return; }
         if (!oauth(w.url)) handed = null; // a new page: a later sign-in to the same address is a new handoff
@@ -379,8 +380,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         w.base = b; w.data = d == null ? "" : d; w.keep = h; w.type = (m == null || m.isEmpty() ? "text/html" : m) + ";charset=utf-8"; w.url = web(b) ? b : h == null || h.isEmpty() ? "about:blank" : h;
         load(w);
     }
-    public void reload() { broken = false; if (ready) { ours = true; mine = null; firm("Page.reload", null, () -> true); } else { want = again(); if (want != null) load(want); } }
-    public void stopLoading() { if (ready) say("Page.stopLoading", null, null); want = null; }
+    public void reload() { cancelGen++; broken = false; if (ready) { ours = true; mine = null; firm("Page.reload", null, () -> true); } else { want = again(); if (want != null) load(want); } }
+    public void stopLoading() { cancelGen++; if (ready) say("Page.stopLoading", null, null); want = null; }
 
     // ---- what it says ----
     private String failed; private boolean loading, sick;
@@ -646,7 +647,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     public boolean canGoBackOrForward(int k) { return been != null && at + k >= 0 && at + k < been.length(); }
     public void goBack() { goBackOrForward(-1); }
     public void goForward() { goBackOrForward(1); }
-    public void goBackOrForward(int k) { if (!canGoBackOrForward(k) || !ready) return; at += k; ours = true; mine = null; firm("Page.navigateToHistoryEntry", o("entryId", been.optJSONObject(at).optInt("id")), () -> true); }
+    public void goBackOrForward(int k) { if (!canGoBackOrForward(k) || !ready) return; cancelGen++; at += k; ours = true; mine = null; firm("Page.navigateToHistoryEntry", o("entryId", been.optJSONObject(at).optInt("id")), () -> true); }
     public void clearHistory() { if (ready) say("Page.resetNavigationHistory", null, null); if (been != null) { JSONObject e = been.optJSONObject(at); been = new JSONArray(); if (e != null) been.put(e); at = 0; } }
     private final class Item extends WebHistoryItem {
         final String u, t; Item(String u, String t) { this.u = u; this.t = t; }
@@ -1021,5 +1022,5 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     public void clearCache(boolean files) { if (ready) { say("Network.clearBrowserCache", null, null); } }
     public void onPause() { }
     public void onResume() { look(false); }
-    public void destroy() { if (dead) return; dead = true; want = null; late.clear(); c = null; cc = null; seen = false; ready = false; WebEngine.shut(this); shown = null; bridge.end(); }
+    public void destroy() { if (dead) return; cancelGen++; dead = true; want = null; late.clear(); c = null; cc = null; seen = false; ready = false; WebEngine.shut(this); shown = null; bridge.end(); }
 }
