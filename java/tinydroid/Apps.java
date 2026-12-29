@@ -93,18 +93,30 @@ public final class Apps {
     private static final java.util.Map<String, String> names = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     /**
      * What a fresh file is, for the caches above: its path, the size of the whole
-     * bundle, and a hash of the manifest, whose bytes decide the package name.
-     * Length and modification time alone would survive a file replaced in place
-     * with another app of the same size and a preserved time, and the old name
-     * (or an old parse failure) would then answer for the new app. Null when the
-     * manifest cannot be read at all.
+     * bundle, and a hash of the base APK's central directory -- every entry's
+     * name, CRC and sizes. That covers the manifest, whose bytes decide the
+     * package name, and everything else a parse can fail on, without
+     * decompressing anything: a lookup miss must not unpack fresh APKs just to
+     * ask whether they are already known. Length and modification time alone
+     * would survive a file replaced in place with another app of the same size
+     * and a preserved time, and the old name (or an old parse failure) would
+     * then answer for the new app; a repaired entry changes its CRC instead.
+     * Null when there is no manifest to name, or the directory is too large to
+     * fingerprint: the file is then parsed uncached, never skipped.
      */
     private static String stamp(String f, File base) {
         try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(base)) {
-            java.util.zip.ZipEntry e = z.getEntry("AndroidManifest.xml");
-            if (e == null) return null;
+            if (z.getEntry("AndroidManifest.xml") == null) return null;
             java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256");
-            try (InputStream in = z.getInputStream(e)) { byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) d.update(b, 0, n); }
+            int entries = 0, names = 0;
+            for (java.util.Enumeration<? extends java.util.zip.ZipEntry> i = z.entries(); i.hasMoreElements();) {
+                java.util.zip.ZipEntry e = i.nextElement();
+                byte[] name = e.getName().getBytes("UTF-8");
+                if (++entries > 65536 || (names += name.length) > 4194304) return null;
+                d.update(name);
+                for (long v : new long[] { e.getCrc(), e.getSize(), e.getCompressedSize() })
+                    for (int shift = 56; shift >= 0; shift -= 8) d.update((byte) (v >>> shift));
+            }
             StringBuilder s = new StringBuilder(f).append(' ').append(Bundles.size(f)).append(' ');
             for (byte x : d.digest()) s.append(String.format("%02x", x));
             return s.toString();
@@ -128,13 +140,10 @@ public final class Apps {
                     if (Bundles.named(f)) continue; // an archive is installed by opening it, not by a lookup
                     File base = new File(Bundles.base(f));
                     String stamp = stamp(f, base);
-                    // No readable manifest: parsePackage could not name it either, and
-                    // opening the zip again on a later miss is cheap. Nothing is cached,
-                    // so a repaired file is seen as soon as it is repaired.
-                    if (stamp == null || failed.contains(stamp)) continue;
-                    String name = names.get(stamp);
-                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; names.put(stamp, name); }
-                    catch (Throwable e) { failed.add(stamp); continue; }
+                    if (stamp != null && failed.contains(stamp)) continue;
+                    String name = stamp == null ? null : names.get(stamp);
+                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) names.put(stamp, name); }
+                    catch (Throwable e) { if (stamp != null) failed.add(stamp); continue; }
                     if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
                     // add() can fail transiently (icon, assets, writing what is known)
                     // after a successful parse: that is not a parse failure, so it is
