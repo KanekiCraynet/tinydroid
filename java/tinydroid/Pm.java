@@ -316,7 +316,7 @@ public abstract class Pm extends IPackageManager.Stub {
         String[] x = getPackagesForUid(a), y = getPackagesForUid(b);
         return x == null || y == null ? PackageManager.SIGNATURE_UNKNOWN_PACKAGE : checkSignatures(x[0], y[0]);
     }
-    private static boolean signed(PackageParser.Package p, byte[] cert, int type) { return p != null && (type == PackageManager.CERT_INPUT_RAW_X509 ? p.mSigningDetails.hasCertificate(cert) : type == PackageManager.CERT_INPUT_SHA256 && p.mSigningDetails.hasSha256Certificate(cert)); }
+    private static boolean signed(PackageParser.Package p, byte[] cert, int type) { return p != null && p.mSigningDetails != null && (type == PackageManager.CERT_INPUT_RAW_X509 ? p.mSigningDetails.hasCertificate(cert) : type == PackageManager.CERT_INPUT_SHA256 && p.mSigningDetails.hasSha256Certificate(cert)); }
     public boolean hasSigningCertificate(String n, byte[] cert, int type) { return signed(pkg(n), cert, type); }
     public boolean hasUidSigningCertificate(int uid, byte[] cert, int type) { String[] n = getPackagesForUid(uid); return n != null && signed(pkg(n[0]), cert, type); }
     /** Does the app that asks know this package? */

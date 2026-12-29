@@ -129,9 +129,11 @@ public final class Apps {
                 for (long v : new long[] { e.getCrc(), e.getSize(), e.getCompressedSize() })
                     for (int shift = 56; shift >= 0; shift -= 8) d.update((byte) (v >>> shift));
             }
-            if (manifest.getSize() <= 16777216) try (InputStream in = z.getInputStream(manifest)) {
-                byte[] b = new byte[65536]; int n;
-                while ((n = in.read(b)) > 0) d.update(b, 0, n);
+            // The claimed size may be unknown or a lie: count what really
+            // comes out, and give up on a stamp past the bound.
+            try (InputStream in = z.getInputStream(manifest)) {
+                byte[] b = new byte[65536]; int n; long all = 0;
+                while ((n = in.read(b)) > 0) { if ((all += n) > 16777216) return null; d.update(b, 0, n); }
             }
             StringBuilder s = new StringBuilder(f).append(' ').append(Bundles.size(f)).append(' ');
             for (byte x : d.digest()) s.append(String.format("%02x", x));
@@ -160,21 +162,21 @@ public final class Apps {
                     Long again = stamp == null ? null : retry.get(stamp);
                     if (again != null && again > System.currentTimeMillis()) { unknown.put(stamp, f); continue; }
                     String name = stamp == null ? null : names.get(stamp);
-                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) { names.put(stamp, name); unknown.remove(stamp); } }
+                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) names.put(stamp, name); unknown.remove(stamp != null ? stamp : "\0" + f); }
                     // A failure may be the file (damaged) or the moment (out of
                     // memory, a transient read error wrapped as a parse failure):
                     // the exception does not reliably say which, so nothing is
                     // cached forever against the unchanged APK. It rests for a
                     // minute instead, so a file that keeps failing is not reparsed
                     // on every unrelated miss, and is tried again after that.
-                    catch (Throwable e) { if (stamp != null) { retry.put(stamp, System.currentTimeMillis() + 60000); unknown.put(stamp, f); } continue; }
+                    catch (Throwable e) { if (stamp != null) retry.put(stamp, System.currentTimeMillis() + 60000); unknown.put(stamp != null ? stamp : "\0" + f, f); continue; }
                     if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
                     // add() can fail transiently (icon, assets, writing what is known)
                     // after a successful parse: that is not a parse failure, so it is
                     // not negative-cached and a later lookup retries it.
                     App a = add(f);
                     if (a != null && a.pkg.equals(pkg)) return a;
-                    if (stamp != null) unknown.put(stamp, f);
+                    unknown.put(stamp != null ? stamp : "\0" + f, f);
                 }
             } finally { looking.remove(); }
         }
@@ -218,10 +220,15 @@ public final class Apps {
         }
         return l;
     }
-    /** Have other people signed this APK than the app that is there? */
-    static boolean other(String file, App a) { byte[][] s = Sys.certs(Bundles.base(file)), t = Sys.certs(Bundles.base(a.file)); return a.system || s != null && t != null && t.length > 1 && !Adb.same(s, t); }
+    /** Have other people signed this APK than the app that is there? No verified signer on either side counts as other: an update may only keep the old app's data when sameness is proven, never when it merely cannot be disproven. */
+    static boolean other(String file, App a) { return other(Sys.certs(Bundles.base(file)), a); }
+    private static boolean other(byte[][] s, App a) { byte[][] t = Sys.certs(Bundles.base(a.file)); return a.system || s == null || s.length <= 1 || t == null || t.length <= 1 || !Adb.same(s, t); }
+    /** One install at a time: the refusal checks and the swap below are one decision, and two installs of one package must not interleave them. */
+    private static final Object placing = new Object();
     /** An APK or a folder of them (`Bundles.order`) that was checked gets its place among the apps, that of an older version if there is one. `from`: the app that brought it */
-    static App place(File apk, String pkg, String from) {
+    static App place(File apk, String pkg, String from) { synchronized (placing) { return placeOne(apk, pkg, from); } }
+    private static boolean moveAside(File a, File b) { return !a.exists() || Store.move(a, b); }
+    private static App placeOne(File apk, String pkg, String from) {
         App old = find(pkg);
         boolean parts = apk.isDirectory();
         File to = new File(Bundles.IN, parts ? pkg : pkg + ".apk");
@@ -239,20 +246,65 @@ public final class Apps {
             for (java.util.Map.Entry<String, String> u : unresolved) {
                 // An entry is only about the file as it was when it failed: if the
                 // file has been replaced since, its stamp differs and the entry
-                // says nothing about what is there now.
-                if (!u.getKey().equals(stamp(u.getValue(), new File(Bundles.base(u.getValue()))))) { unknown.remove(u.getKey()); continue; }
+                // says nothing about what is there now. Without a stamp that
+                // cannot be shown either way, so the entry stands.
+                String now = stamp(u.getValue(), new File(Bundles.base(u.getValue())));
+                if (now == null ? !u.getKey().equals("\0" + u.getValue()) : !u.getKey().equals(now)) { unknown.remove(u.getKey()); continue; }
                 String name = names.get(u.getKey());
                 if ((name == null || name.equals(pkg)) && fresh().contains(u.getValue())) return null;
             }
         }
+        // Whoever brought it, an APK whose signer cannot be verified does not
+        // come in, and never over an app signed by somebody else.
+        byte[][] certs = Sys.certs(Bundles.base(apk.getPath()));
+        if (certs == null || certs.length <= 1) return null;
+        if (old != null && other(certs, old)) return null;
         to.getParentFile().mkdirs();
-        if (old != null) { rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(old); if (parts || !old.file.equals(to.getPath())) rm(new File(old.file)); }
-        // one by one: Windows does not rename a folder as long as somebody reads one of the files in it
-        if (parts) { rm(to); to.mkdirs(); for (String s : Bundles.parts(apk.getPath())) { File f = new File(s); if (!Store.move(f, new File(to, f.getName()))) { rm(to); return null; } } }
-        else if (!Store.move(apk, to)) return null;
-        to.setLastModified(System.currentTimeMillis());
-        App a = add(to.getPath());
-        if (a == null) { rm(to); return null; }
+        // Stage the new app beside its place and prove it parses before the
+        // old one is touched: a failed update must leave the working app,
+        // its saved state and its record exactly as they were.
+        String tag = ".place-" + android.os.Process.myTid() + "-" + System.nanoTime();
+        File stage = new File(Bundles.IN, tag);
+        boolean staged;
+        if (parts) { stage.mkdirs(); staged = true; for (String x : Bundles.parts(apk.getPath())) { File f = new File(x); if (!Store.move(f, new File(stage, f.getName()))) { staged = false; break; } } }
+        else staged = Store.move(apk, stage);
+        if (!staged) { rm(stage); return null; }
+        try {
+            PackageParser.Package p = new PackageParser().parsePackage(stage, 0);
+            if (!pkg.equals(p.packageName)) throw new IOException(pkg + " is " + p.packageName);
+            face(new App(), p, stage.getPath());
+        } catch (Throwable e) { android.util.Log.w("tinydroid", "cannot install " + apk, e); rm(stage); return null; }
+        // The old app waits aside, whole, until the new one is known good.
+        File bakState = new File(state(pkg).getPath() + tag), bakLib = new File("/data/app-lib/" + pkg + tag), bakFile = new File(Bundles.IN, tag + "-old");
+        java.util.Map<String, byte[]> record = new java.util.HashMap<>();
+        if (old != null) for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
+            File f = new File(DIR, key(old.file) + ext);
+            try { if (f.exists()) record.put(ext, java.nio.file.Files.readAllBytes(f.toPath())); } catch (IOException e) { }
+        }
+        boolean backed = old == null || moveAside(state(pkg), bakState) && moveAside(new File("/data/app-lib/" + pkg), bakLib) && Store.move(new File(old.file), bakFile);
+        boolean moved = false;
+        if (backed) {
+            // one by one: Windows does not rename a folder as long as somebody reads one of the files in it
+            if (parts) { to.mkdirs(); moved = true; for (String x : Bundles.parts(stage.getPath())) { File f = new File(x); if (!Store.move(f, new File(to, f.getName()))) { moved = false; break; } } }
+            else moved = Store.move(stage, to);
+            if (moved) to.setLastModified(System.currentTimeMillis());
+        }
+        App a = moved ? add(to.getPath()) : null;
+        if (a == null) {
+            rm(to); rm(stage);
+            if (old != null) {
+                if (bakFile.exists()) Store.move(bakFile, new File(old.file));
+                moveAside(bakState, state(pkg));
+                moveAside(bakLib, new File("/data/app-lib/" + pkg));
+                for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
+                    File f = new File(DIR, key(old.file) + ext);
+                    if (record.containsKey(ext)) write(f, record.get(ext)); else f.delete();
+                }
+            }
+            return null;
+        }
+        rm(stage);
+        if (old != null) { rm(bakState); rm(bakLib); rm(bakFile); if (!old.file.equals(to.getPath())) lost(old.file); }
         if (from != null) write(new File(DIR, key(a.file) + ".from"), from.getBytes());
         turn++;
         Pm.get().changed(pkg);
@@ -273,11 +325,9 @@ public final class Apps {
         String pkg;
         try { pkg = new PackageParser().parsePackage(f, 0).packageName; } catch (PackageParser.PackageParserException e) { return null; }
         String why = Bundles.fits(file) ? null : tr("This app only has code for other processors, not for arm64-v8a.");
-        for (App a : list()) if (why == null && a.pkg.equals(pkg) && !a.file.equals(file)) {
-            if (other(file, a)) { why = tr("Its signature doesn't match the {0} that is already installed.", a.label); break; }
-            rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(a);
-            rm(new File(a.file));
-        }
+        // Judged here, removed in add() only once the new app is recorded:
+        // deleting the old one first would lose it to any later failure.
+        for (App a : list()) if (why == null && a.pkg.equals(pkg) && !a.file.equals(file) && other(file, a)) why = tr("Its signature doesn't match the {0} that is already installed.", a.label);
         if (why == null) return null;
         rm(f);
         return tr("Not installed. {0}", why);
@@ -342,6 +392,9 @@ public final class Apps {
             write(new File(DIR, key(file) + ".png"), o.toByteArray());
             doors(file, p);
             write(new File(DIR, key(file) + ".txt"), ("2 " + a.size + "\n" + a.pkg + "\n" + a.label + "\n" + a.main + "\n" + a.version + "\n" + a.code + " " + a.target + " " + a.icon + " " + a.theme + " " + (a.home ? 1 : 0) + " " + in).getBytes("UTF-8"));
+            // It is in: an older copy of the same app, whose signer arrive()
+            // already matched, now goes, with its saved state as before.
+            if (file.startsWith("/data/app/") && !lent(f)) for (App dup : list()) if (dup.pkg.equals(a.pkg) && !dup.file.equals(file)) { rm(state(a.pkg)); rm(new File("/data/app-lib/" + a.pkg)); forget(dup); rm(new File(dup.file)); }
             return a;
         } catch (Throwable e) {
             android.util.Log.e("tinydroid", "cannot install " + file, e);

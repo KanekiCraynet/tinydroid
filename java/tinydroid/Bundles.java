@@ -249,6 +249,8 @@ public final class Bundles {
             File app = take(archive, dir);
             String pkg = new PackageParser().parsePackage(app, 0).packageName;
             Apps.App a = Apps.find(pkg);
+            byte[][] certs = Sys.certs(base(app.getPath()));
+            if (certs == null || certs.length <= 1) throw new Fault("Its signature can't be verified, so it will not be installed.");
             if (!fits(app.getPath())) throw new Fault("This app only has code for other processors, not for arm64-v8a.");
             if (a != null && Apps.other(app.getPath(), a)) throw new Fault("Its signature doesn't match the {0} that is already installed.", a.label);
             rest(archive, pkg);

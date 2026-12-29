@@ -1,6 +1,14 @@
-//! Who signed an APK. The certificates are read, not verified: the file was
-//! chosen by the owner of the device, and checking a digest over all of it
-//! would read hundreds of megabytes.
+//! Who signed an APK, verified. A certificate is only reported when the
+//! APK Signature Scheme v2/v3 signing block proves it: the content digest
+//! in the signed data matches the file, a signature over the signed data
+//! verifies with the signer's public key, and that key is the one in the
+//! certificate. Anything else -- unsigned, tampered, a copied certificate
+//! in a forged block, or v1 (JAR) signing alone, which is not verified
+//! here -- reports no signer, so callers refuse instead of trusting it.
+//! The price is reading the whole file once per install check; installs
+//! are rare next to launches, and a wrong signer inherits user data.
+use crate::crypto::{Hash, SHA256, SHA512};
+use crate::natives::bn;
 use crate::zip::Zip;
 /// First `n` bytes behind a length prefix of 32 bits, and what follows.
 fn part(b: &[u8]) -> Option<(&[u8], &[u8])> { let n = u32::from_le_bytes(b.get(..4)?.try_into().ok()?) as usize; Some((b.get(4..4 + n)?, &b[4 + n..])) }
@@ -11,46 +19,224 @@ fn der(b: &[u8]) -> Option<(u8, &[u8], &[u8], &[u8])> {
     let (h, n) = if l < 128 { (2, l) } else { let k = l & 127; if k > 4 { return None; } (2 + k, b.get(2..2 + k)?.iter().fold(0usize, |a, x| a << 8 | *x as usize)) };
     Some((t, b.get(h..h + n)?, &b[..h + n], &b[h + n..]))
 }
-/// (scheme, certificates in DER)
-pub fn read(z: &Zip) -> Option<(u32, Vec<Vec<u8>>)> {
-    let cd = z.cd;
-    if cd > 32 {
-        let foot = at(z.data, cd - 24, 24);
-        if foot.ends_with(b"APK Sig Block 42") {
-            let n = u64::from_le_bytes(foot[..8].try_into().unwrap()) as usize;
-            if (24..=cd).contains(&n) {
-                let mut b = at(z.data, cd - n, n - 24);
-                let mut found: Vec<(u32, &[u8])> = vec![];
-                while b.len() > 12 { let l = u64::from_le_bytes(b[..8].try_into().unwrap()) as usize; if l < 4 || l > b.len() - 8 { break; } found.push((u32::from_le_bytes(b[8..12].try_into().unwrap()), &b[12..8 + l])); b = &b[8 + l..]; }
-                for (id, scheme) in [(0xf053_68c0, 3), (0x7109_871a, 2)] {
-                    if let Some(v) = found.iter().find(|f| f.0 == id).and_then(|f| signers(f.1)) { if !v.is_empty() { return Some((scheme, v)); } }
-                }
-            }
+fn hash(kind: u8, d: &[u8]) -> Vec<u8> { let mut h = Hash::new(kind); h.update(d); h.finish() }
+/// The chunked content digest of the signing scheme: three sections, each
+/// in 1 MiB chunks, the end-of-central-directory with its directory offset
+/// put back to where the signing block starts.
+fn content_digest(z: &Zip, start: usize, kind: u8) -> Option<Vec<u8>> {
+    let d = z.data;
+    let eocd = (d.len().saturating_sub(66000)..=d.len().checked_sub(22)?).rev().find(|e| d[*e..].starts_with(b"PK\x05\x06"))?;
+    if z.cd > eocd || start > z.cd { return None; }
+    let mut end = d[eocd..].to_vec();
+    end[16..20].copy_from_slice(&(start as u32).to_le_bytes());
+    let mut digests = Vec::new();
+    for section in [&d[..start], &d[z.cd..eocd], &end[..]] {
+        for chunk in section.chunks(1 << 20) {
+            let mut h = Hash::new(kind);
+            h.update(&[0xa5]); h.update(&(chunk.len() as u32).to_le_bytes()); h.update(chunk);
+            digests.push(h.finish());
         }
     }
-    for i in 0..z.count {
-        let e = crate::zip::Entry::at(z.nth(i));
-        if e.name.starts_with(b"META-INF/") && [&b".RSA"[..], b".DSA", b".EC"].iter().any(|x| e.name.ends_with(x)) { let d = z.read(std::str::from_utf8(e.name).ok()?)?; return pkcs7(&d).map(|c| (1, vec![c])); }
+    let mut h = Hash::new(kind);
+    h.update(&[0x5a]); h.update(&(digests.len() as u32).to_le_bytes());
+    for x in &digests { h.update(x); }
+    Some(h.finish())
+}
+/// (scheme, certificates in DER), only for a signer that verifies.
+pub fn read(z: &Zip) -> Option<(u32, Vec<Vec<u8>>)> {
+    let cd = z.cd;
+    if cd <= 32 { return None; }
+    let foot = at(z.data, cd - 24, 24);
+    if !foot.ends_with(b"APK Sig Block 42") { return None; }
+    let n = u64::from_le_bytes(foot[..8].try_into().unwrap()) as usize;
+    if !(24..=cd).contains(&n) { return None; }
+    let start = cd - n - 8;
+    let mut b = at(z.data, cd - n, n - 24);
+    let mut found: Vec<(u32, &[u8])> = vec![];
+    while b.len() > 12 { let l = u64::from_le_bytes(b[..8].try_into().unwrap()) as usize; if l < 4 || l > b.len() - 8 { break; } found.push((u32::from_le_bytes(b[8..12].try_into().unwrap()), &b[12..8 + l])); b = &b[8 + l..]; }
+    // A block that is there but does not verify is a refusal, not a reason
+    // to fall back to an older scheme or to the v1 certificates.
+    for (id, scheme) in [(0x1b93_ad61, 3), (0xf053_68c0, 3), (0x7109_871a, 2)] {
+        if let Some(v) = found.iter().find(|f| f.0 == id) { return verified(z, start, scheme, v.1).map(|c| (scheme, c)); }
     }
     None
 }
-fn signers(v: &[u8]) -> Option<Vec<Vec<u8>>> {
+fn verified(z: &Zip, start: usize, scheme: u32, v: &[u8]) -> Option<Vec<Vec<u8>>> {
     let mut l = part(v)?.0;
     let mut o = vec![];
     while !l.is_empty() {
-        let (s, r) = part(l)?;
-        let signed = part(s)?.0;
-        let (_digests, x) = part(signed)?;
-        o.push(part(part(x)?.0)?.0.to_vec()); // the first one is the signer's own
+        let (signer, r) = part(l)?;
+        let (signed, x) = part(signer)?;
+        // v3 puts the SDK range it applies to between the signed data
+        // and the signatures.
+        let x = if scheme == 3 { x.get(8..)? } else { x };
+        let (sigs, x) = part(x)?;
+        let (key, _) = part(x)?;
+        let (digests, x) = part(signed)?;
+        let (certs, _) = part(x)?;
+        let cert = part(certs)?.0;
+        // The key that signed must be the certificate's key, or anybody
+        // could sign with their own key and embed somebody else's name.
+        if spki_of(cert)? != key { return None; }
+        let mut ok = false;
+        let mut s = sigs;
+        while !s.is_empty() {
+            let (sig, r) = part(s)?;
+            s = r;
+            let alg = u32::from_le_bytes(sig.get(..4)?.try_into().ok()?);
+            let Some(kind) = (match alg { 0x0101 | 0x0103 | 0x0201 => Some(SHA256), 0x0102 | 0x0104 | 0x0202 => Some(SHA512), _ => None }) else { continue };
+            let Some(sig) = part(&sig[4..]).map(|x| x.0) else { continue };
+            if !signature(alg, kind, key, signed, sig) { continue; }
+            let want = content_digest(z, start, kind)?;
+            let mut d = digests;
+            while !d.is_empty() {
+                let (entry, r) = part(d)?;
+                d = r;
+                // Each entry names the signature algorithm it belongs to
+                // and carries the digest length-prefixed.
+                if entry.len() > 4 && u32::from_le_bytes(entry[..4].try_into().unwrap()) == alg && part(&entry[4..]).map_or(false, |d| d.0 == want) { ok = true; }
+            }
+        }
+        if !ok { return None; }
+        o.push(cert.to_vec());
         l = r;
     }
-    Some(o)
+    if o.is_empty() { None } else { Some(o) }
 }
-/// The first certificate of a PKCS #7 SignedData.
-fn pkcs7(d: &[u8]) -> Option<Vec<u8>> {
-    let c = der(d)?.1;
-    let r = der(c)?.3; // behind the object identifier
-    let mut s = der(der(r)?.1)?.1;
-    while !s.is_empty() { let (t, v, _, n) = der(s)?; if t == 0xa0 { return der(v).map(|c| c.2.to_vec()); } s = n; }
-    None
+/// The subjectPublicKeyInfo element of a DER certificate.
+fn spki_of(cert: &[u8]) -> Option<&[u8]> {
+    let tbs = der(der(cert)?.1)?.1;
+    let mut b = tbs;
+    let mut i = 0;
+    loop {
+        let (t, _, whole, r) = der(b)?;
+        if t == 0xa0 && i == 0 { b = r; continue; }
+        if i == 5 { return Some(whole); }
+        i += 1;
+        b = r;
+    }
+}
+/// (algorithm OID content, parameters element, key bytes) of a public key.
+fn key_parts(key: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    let mut b = der(key)?.1;
+    let alg = der(b)?.1;
+    b = der(b)?.3;
+    let bits = der(b)?.1;
+    if bits.first() != Some(&0) { return None; }
+    let oid = der(alg)?.1;
+    let params = der(alg)?.3;
+    Some((oid, params, &bits[1..]))
+}
+fn signature(alg: u32, kind: u8, key: &[u8], signed: &[u8], sig: &[u8]) -> bool {
+    let Some((oid, params, k)) = key_parts(key) else { return false };
+    match alg {
+        0x0101..=0x0104 if oid == b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" => rsa(alg, kind, k, signed, sig),
+        0x0201..=0x0202 if oid == b"\x2a\x86\x48\xce\x3d\x02\x01" && der(params).map_or(false, |p| p.1 == b"\x2a\x86\x48\xce\x3d\x03\x01\x07") => ecdsa(kind, k, signed, sig),
+        _ => false,
+    }
+}
+fn int(b: &[u8]) -> Vec<u32> { bn::from_be(b) }
+fn padded(a: &[u32], n: usize) -> Vec<u8> { let b = bn::bytes_be(a); let mut o = vec![0; n.saturating_sub(b.len())]; o.extend(b); o }
+fn rsa(alg: u32, kind: u8, k: &[u8], signed: &[u8], sig: &[u8]) -> bool {
+    let Some((_, modulus, _, r)) = der(der(k).map_or(&[][..], |x| x.1)) else { return false };
+    let Some((_, exponent, _, _)) = der(r) else { return false };
+    let (m, e) = (int(modulus), int(exponent));
+    if m.is_empty() || e.is_empty() || sig.len() > modulus.len() { return false; }
+    let em = padded(&bn::modexp(&int(sig), &e, &m), modulus.iter().skip_while(|x| **x == 0).count());
+    let digest = hash(kind, signed);
+    if alg == 0x0103 || alg == 0x0104 {
+        let prefix: &[u8] = if kind == SHA256 { b"\x30\x31\x30\x0d\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x01\x05\x00\x04\x20" } else { b"\x30\x51\x30\x0d\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x03\x05\x00\x04\x40" };
+        let tail = [prefix, &digest].concat();
+        return em.len() > tail.len() + 10 && em[0] == 0 && em[1] == 1 && em[2..em.len() - tail.len() - 1].iter().all(|x| *x == 0xff) && em[em.len() - tail.len() - 1] == 0 && em.ends_with(&tail);
+    }
+    // RSASSA-PSS, salt as long as the digest, as the signing scheme uses.
+    let hlen = digest.len();
+    if em.len() < 2 * hlen + 2 || *em.last().unwrap() != 0xbc { return false; }
+    let (masked, h) = em.split_at(em.len() - hlen - 1);
+    let h = &h[..hlen];
+    let mut db: Vec<u8> = masked.iter().zip(mgf1(kind, h, masked.len())).map(|(a, b)| a ^ b).collect();
+    db[0] &= 0x7f; // the modulus leaves at least the top bit clear
+    let salt = &db[db.len() - hlen..];
+    if db[..db.len() - hlen - 1].iter().any(|x| *x != 0) || db[db.len() - hlen - 1] != 1 { return false; }
+    let mut m = vec![0; 8];
+    m.extend(&digest);
+    m.extend(salt);
+    hash(kind, &m) == h
+}
+fn mgf1(kind: u8, seed: &[u8], n: usize) -> Vec<u8> {
+    let mut o = Vec::new();
+    let mut c = 0u32;
+    while o.len() < n { let mut h = Hash::new(kind); h.update(seed); h.update(&c.to_be_bytes()); o.extend(h.finish()); c += 1; }
+    o.truncate(n);
+    o
+}
+// ECDSA over P-256, the only curve the signing scheme names.
+type N = Vec<u32>;
+fn hex(s: &str) -> N { bn::from_be(&(0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<_>>()) }
+fn p256() -> N { hex("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff") }
+fn fadd(a: &N, b: &N, p: &N) -> N { let s = bn::add(a, b); if bn::cmp(&s, p).is_lt() { s } else { bn::sub(&s, p) } }
+fn fsub(a: &N, b: &N, p: &N) -> N { if bn::cmp(a, b).is_lt() { bn::sub(&bn::add(a, p), b) } else { bn::sub(a, b) } }
+fn fmul(a: &N, b: &N, p: &N) -> N { bn::divrem(&bn::mul(a, b), p).1 }
+fn finv(a: &N, p: &N) -> N { bn::modexp(a, &bn::sub(p, &[2]), p) }
+type Pt = Option<(N, N)>;
+fn padd(a: &Pt, b: &Pt, p: &N) -> Pt {
+    let (x1, y1) = match a { Some(v) => v, None => return b.clone() };
+    let (x2, y2) = match b { Some(v) => v, None => return a.clone() };
+    let slope = if x1 == x2 {
+        if fadd(y1, y2, p).is_empty() { return None; }
+        fmul(&fadd(&fmul(&fmul(x1, x1, p), &vec![3], p), &bn::sub(p, &vec![3]), p), &finv(&fadd(y1, y1, p), p), p)
+    } else {
+        fmul(&fsub(y2, y1, p), &finv(&fsub(x2, x1, p), p), p)
+    };
+    let x = fsub(&fsub(&fmul(&slope, &slope, p), x1, p), x2, p);
+    let y = fsub(&fmul(&slope, &fsub(x1, &x, p), p), y1, p);
+    Some((x, y))
+}
+fn pmul(k: &N, a: &Pt, p: &N) -> Pt {
+    let mut r: Pt = None;
+    let mut cur = a.clone();
+    for i in 0..256 {
+        if k.get(i / 32).map_or(0, |v| v >> (i % 32) & 1) != 0 { r = padd(&r, &cur, p); }
+        cur = padd(&cur, &cur, p);
+    }
+    r
+}
+fn ecdsa(kind: u8, k: &[u8], signed: &[u8], sig: &[u8]) -> bool {
+    if k.len() != 65 || k[0] != 4 { return false; }
+    let p = p256();
+    let q: Pt = Some((int(&k[1..33]), int(&k[33..65])));
+    let (qx, qy) = q.clone().unwrap();
+    // the point must be on the curve: y^2 = x^3 - 3x + b
+    let b = hex("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b");
+    if fmul(&qy, &qy, &p) != fadd(&fsub(&fmul(&fmul(&qx, &qx, &p), &qx, &p), &fmul(&vec![3], &qx, &p), &p), &b, &p) { return false; }
+    let Some((_, body, _, _)) = der(sig) else { return false };
+    let Some((_, rb, _, r)) = der(body) else { return false };
+    let Some((_, sb, _, _)) = der(r) else { return false };
+    let (r, s) = (int(rb), int(sb));
+    let n = hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+    if r.is_empty() || s.is_empty() || !bn::cmp(&r, &n).is_lt() || !bn::cmp(&s, &n).is_lt() { return false; }
+    let digest = hash(kind, signed);
+    let z = bn::divrem(&int(&digest[..32.min(digest.len())]), &n).1;
+    let w = bn::modexp(&s, &bn::sub(&n, &[2]), &n);
+    let g: Pt = Some((hex("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"), hex("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")));
+    let u1 = bn::divrem(&bn::mul(&z, &w), &n).1;
+    let u2 = bn::divrem(&bn::mul(&r, &w), &n).1;
+    match padd(&pmul(&u1, &g, &p), &pmul(&u2, &q, &p), &p) {
+        Some((x, _)) => bn::divrem(&x, &n).1 == r,
+        None => false,
+    }
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fixtures() {
+        // Signed, tampered, forged and unsigned APKs made with apksigner;
+        // the folder is named from outside so no binary fixture is kept here.
+        let Ok(dir) = std::env::var("TINYDROID_CERT_FIXTURES") else { return };
+        for (name, ok) in [("signed-v2.apk", true), ("signed-v3.apk", true), ("signed-ec.apk", true), ("signed-all.apk", true), ("signed-rsa4096.apk", true), ("signed-ec-v3.apk", true), ("signed-pss.apk", true), ("signed-v1.apk", false), ("tampered.apk", false), ("forged.apk", false), ("unsigned.apk", false)] {
+            let data: &'static [u8] = Box::leak(std::fs::read(format!("{dir}/{name}")).unwrap().into_boxed_slice());
+            let z = crate::zip::Zip::parse(data, name).unwrap();
+            assert_eq!(super::read(&z).is_some(), ok, "{name}");
+        }
+    }
 }

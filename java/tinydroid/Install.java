@@ -141,7 +141,9 @@ public final class Install extends Activity {
         String no = null;
         try { icon = Apps.face(app, new PackageParser().parsePackage(f, 0), f.getPath()); } catch (PackageParser.PackageParserException | IOException e) { android.util.Log.w("tinydroid", "not an app: " + e); show(null, tr("This app can't be installed"), null, tr("The file is damaged, or it is not an APK."), null, tr("Close"), this::finish); return; }
         Apps.App old = Apps.find(app.pkg);
-        if (!Bundles.fits(app.file)) no = tr("This app only has code for other processors, not for arm64-v8a.");
+        byte[][] certs = Sys.certs(Bundles.base(app.file));
+        if (certs == null || certs.length <= 1) no = tr("Its signature can't be verified, so it will not be installed.");
+        else if (!Bundles.fits(app.file)) no = tr("This app only has code for other processors, not for arm64-v8a.");
         else if (old != null && Apps.other(app.file, old)) no = tr("Its signature doesn't match the {0} that is already installed.", old.label) + " " + tr("Uninstall the old one first if you still want to install this one.");
         if (no != null) { show(icon, app.label, version(app), no, null, tr("Close"), this::finish); return; }
         show(icon, app.label, version(app), old == null ? tr("Install this app?") : tr("Update this app? Its data stays."), tr("Cancel"), old == null ? tr("Install") : tr("Update"), this::go);
