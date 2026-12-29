@@ -451,7 +451,7 @@ final class Adb {
             else if (!Bundles.fits(tmp)) w = "INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113";
             else if (old != null && old.system) w = "INSTALL_FAILED_ALREADY_EXISTS: " + p.packageName + " is part of the system";
             else if (old != null && f.contains("-R")) w = "INSTALL_FAILED_ALREADY_EXISTS: Attempt to re-install " + p.packageName + " without first uninstalling.";
-            else if (t != null && t.length > 1 && !same(s, t)) w = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package " + p.packageName + " signatures do not match previously installed version; ignoring!";
+            else if (old != null && (t == null || t.length <= 1 || !same(s, t))) w = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package " + p.packageName + " signatures do not match previously installed version; ignoring!";
             else if (old != null && p.mVersionCode < old.code && !f.contains("-d")) w = "INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code " + p.mVersionCode + " is older than current " + old.code;
             if (w == null) {
                 boolean front = p.packageName.equals(Pm.get().app.packageName);

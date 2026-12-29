@@ -505,6 +505,9 @@ Aplikasi ini hanya punya kode untuk prosesor lain, bukan arm64-v8a.
 Its signature doesn't match the {0} that is already installed.
 Tanda tangannya berbeda dari {0} yang sudah ada.
 
+Its signature can't be verified, so it will not be installed.
+Tanda tangannya tidak bisa diverifikasi, jadi aplikasi ini tidak akan dipasang.
+
 Uninstall the old one first if you still want to install this one.
 Copot dulu yang lama kalau tetap mau memasangnya.
 

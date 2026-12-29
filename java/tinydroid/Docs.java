@@ -4,7 +4,6 @@ package tinydroid;
 import android.content.res.AssetFileDescriptor;
 import android.database.*;
 import android.graphics.Point;
-import android.net.Uri;
 import android.os.*;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.*;

@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 /// Registers at the place of a fault, those for numbers in the order that the processor gives them.
 #[cfg(target_arch = "x86_64")]
 pub struct Regs { pub gp: [u64; 16], pub ip: u64, pub flags: u64, pub xmm: *const [u64; 2] }
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", not(test)))]
 use super::jit::{me, HANDS};
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(all(not(target_arch = "x86_64"), not(test)))]
 const HANDS: usize = 1;
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(all(not(target_arch = "x86_64"), not(test)))]
 fn me() -> usize { 0 }
 /// A place of its own for each thread that runs native code: its number as a hand. Tests run side by side, each one with a first hand of its own.
 #[cfg(not(test))]

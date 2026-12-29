@@ -9,6 +9,8 @@ default = ["trace"]
 trace = []
 # check on a normal machine that every read of a mapped file is announced
 lazy = []
+# the gl scenes, outside tests too (gl/mod.rs)
+scenes = []
 
 [dependencies]
 miniz_oxide = "0.8"

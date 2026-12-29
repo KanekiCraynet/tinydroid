@@ -3,6 +3,7 @@
 use super::*;
 use std::sync::{Mutex, MutexGuard};
 #[cfg(unix)]
+#[allow(dead_code)] // live in host, dead only in this include unit
 #[path = "../../../../host/src/unix/code.rs"]
 mod code;
 #[cfg(windows)]

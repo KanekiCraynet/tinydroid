@@ -3,7 +3,6 @@ package tinydroid;
 
 import android.accessibilityservice.*;
 import android.app.UiAutomation;
-import android.content.pm.ParceledListSlice;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.os.*;

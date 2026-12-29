@@ -6,8 +6,8 @@ use crate::vm::*;
 #[derive(Default, Clone)]
 pub struct Bn { m: Vec<u32>, neg: bool }
 fn trim(v: &mut Vec<u32>) { while v.last() == Some(&0) { v.pop(); } }
-fn cmp(a: &[u32], b: &[u32]) -> std::cmp::Ordering { a.len().cmp(&b.len()).then_with(|| a.iter().rev().cmp(b.iter().rev())) }
-fn add(a: &[u32], b: &[u32]) -> Vec<u32> {
+pub(crate) fn cmp(a: &[u32], b: &[u32]) -> std::cmp::Ordering { a.len().cmp(&b.len()).then_with(|| a.iter().rev().cmp(b.iter().rev())) }
+pub(crate) fn add(a: &[u32], b: &[u32]) -> Vec<u32> {
     let (a, b) = if a.len() < b.len() { (b, a) } else { (a, b) };
     let mut r = Vec::with_capacity(a.len() + 1);
     let mut c = 0u64;
@@ -15,14 +15,14 @@ fn add(a: &[u32], b: &[u32]) -> Vec<u32> {
     if c != 0 { r.push(c as u32); }
     r
 }
-fn sub(a: &[u32], b: &[u32]) -> Vec<u32> {
+pub(crate) fn sub(a: &[u32], b: &[u32]) -> Vec<u32> {
     let mut r = Vec::with_capacity(a.len());
     let mut bw = 0i64;
     for i in 0..a.len() { let mut d = a[i] as i64 - *b.get(i).unwrap_or(&0) as i64 - bw; bw = (d < 0) as i64; if d < 0 { d += 1 << 32; } r.push(d as u32); }
     trim(&mut r);
     r
 }
-fn mul(a: &[u32], b: &[u32]) -> Vec<u32> {
+pub(crate) fn mul(a: &[u32], b: &[u32]) -> Vec<u32> {
     let mut r = vec![0u32; a.len() + b.len()];
     for (i, &x) in a.iter().enumerate() {
         let mut c = 0u64;
@@ -48,7 +48,7 @@ fn shr(a: &[u32], n: usize) -> Vec<u32> {
     trim(&mut r);
     r
 }
-fn divrem(a: &[u32], b: &[u32]) -> (Vec<u32>, Vec<u32>) {
+pub(crate) fn divrem(a: &[u32], b: &[u32]) -> (Vec<u32>, Vec<u32>) {
     if cmp(a, b).is_lt() { return (vec![], a.to_vec()); }
     if b.len() == 1 {
         let mut q = vec![0; a.len()];
@@ -100,7 +100,7 @@ fn sadd(a: &Bn, b: &Bn) -> Bn {
     if a.neg == b.neg { return Bn { m: add(&a.m, &b.m), neg: a.neg }; }
     match cmp(&a.m, &b.m) { std::cmp::Ordering::Equal => Bn::default(), std::cmp::Ordering::Greater => Bn { m: sub(&a.m, &b.m), neg: a.neg }, _ => Bn { m: sub(&b.m, &a.m), neg: b.neg } }
 }
-fn modexp(b: &[u32], e: &[u32], m: &[u32]) -> Vec<u32> {
+pub(crate) fn modexp(b: &[u32], e: &[u32], m: &[u32]) -> Vec<u32> {
     let mut r = divrem(&[1], m).1;
     let mut b = divrem(b, m).1;
     for i in 0..bits(e) { if e[i / 32] >> (i % 32) & 1 != 0 { r = divrem(&mul(&r, &b), m).1; } b = divrem(&mul(&b, &b), m).1; }
@@ -117,8 +117,8 @@ fn dec(b: &Bn) -> String {
     for x in p.iter().rev() { s.push_str(&format!("{x:09}")); }
     s
 }
-fn bytes_be(a: &[u32]) -> Vec<u8> { let n = (bits(a) + 7) / 8; (0..n).rev().map(|i| (a[i / 4] >> (i % 4 * 8)) as u8).collect() }
-fn from_be(b: &[u8]) -> Vec<u32> { let mut v = vec![0u32; (b.len() + 3) / 4]; for (i, &x) in b.iter().rev().enumerate() { v[i / 4] |= (x as u32) << (i % 4 * 8); } trim(&mut v); v }
+pub(crate) fn bytes_be(a: &[u32]) -> Vec<u8> { let n = (bits(a) + 7) / 8; (0..n).rev().map(|i| (a[i / 4] >> (i % 4 * 8)) as u8).collect() }
+pub(crate) fn from_be(b: &[u8]) -> Vec<u32> { let mut v = vec![0u32; (b.len() + 3) / 4]; for (i, &x) in b.iter().rev().enumerate() { v[i / 4] |= (x as u32) << (i % 4 * 8); } trim(&mut v); v }
 fn prime(n: &[u32], rounds: usize) -> bool {
     if n.is_empty() || n == [1] { return false; }
     for p in [2u32, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] { if n == [p] { return true; } if divrem(n, &[p]).1.is_empty() { return false; } }

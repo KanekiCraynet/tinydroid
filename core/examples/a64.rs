@@ -3,6 +3,7 @@
 //! JIT=0 only interprets, JIT=less does without what is newer than x86-64-v2.
 use tinydroid_core::a64::cpu::*;
 #[cfg(all(unix, target_arch = "x86_64"))]
+#[allow(dead_code)] // live in host, dead only in this include unit
 #[path = "../../host/src/unix/code.rs"]
 mod code;
 #[cfg(windows)]

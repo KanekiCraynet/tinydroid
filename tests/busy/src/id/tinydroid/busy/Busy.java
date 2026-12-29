@@ -1,6 +1,5 @@
 package id.tinydroid.busy;
 import android.app.Activity;
-import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.*;
 import android.graphics.*;

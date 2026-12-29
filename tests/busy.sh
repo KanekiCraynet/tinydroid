@@ -23,7 +23,7 @@ while True:
     n += 5 / 450; time.sleep(max(0, n - time.monotonic())); t = struct.pack("<q", time.clock_gettime_ns(time.CLOCK_MONOTONIC))
     try: s.sendall((t + bytes(4088)) * 5)
     except OSError: break
-' $D/port & q=$!; for i in $(seq 1 200); do [ -f $D/port ] && break; kill -0 $q 2> /dev/null || break; sleep 0.05; done; [ -f $D/port ] || { echo "== $n"; echo "   FAILED: the outside server did not start"; } > $O/$n.txt; [ -f $D/port ] || { rm -rf $D; return; } port="S.door=$(cat $D/port);"; rm $D/port; }
+' $D/port & q=$!; for i in $(seq 1 200); do [ -f $D/port ] && break; kill -0 $q 2> /dev/null || break; sleep 0.05; done; [ -f $D/port ] || { echo "== $n"; echo "   FAILED: the outside server did not start"; } > $O/$n.txt; [ -f $D/port ] || { rm -rf $D; return; }; port="S.door=$(cat $D/port);"; rm $D/port; }
   env ${HANDS:+TINYDROID_HANDS=$HANDS} timeout $((S + 60)) $BIN $A --sys $SYS --data $D --no-adb --log 4 --size 480x854 --fps $f ${port:+--net} $ARGS --open "/data/app/base.apk intent:#Intent;action=android.intent.action.MAIN;component=id.tinydroid.busy/.Surge;${port}${x}S.seconds=$S;end" --script "suite $((S * 1000 + 45000)); jit; mem" > $l 2>&1 < /dev/null & p=$!
   until grep -aq "busy: start" $l 2> /dev/null || ! kill -0 $p 2> /dev/null; do sleep 0.05; done; k=$(pgrep -P $p | head -1); k=${k:-$p}; t0=$(awk '{ print $14 + $15 }' /proc/$k/stat 2> /dev/null)
   until grep -aq "busy: enough" $l || ! kill -0 $p 2> /dev/null; do t1=$(awk '{ print $14 + $15 }' /proc/$k/stat 2> /dev/null); r=$(awk '/VmRSS/ { print $2 }' /proc/$k/status 2> /dev/null); r=${r:-0}; s=$((s + r)) c=$((c + 1)); [ $r -gt $m ] && m=$r; sleep 0.1; done; wait $p; local rc=$?; [ -n "$q" ] && { kill $q; wait $q; } 2> /dev/null
