@@ -252,9 +252,9 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         // OAuth / sign-in must not run in an embedded WebView (Google secure-browser
         // policy, RFC 8252 external user-agent): hand it to the real browser instead.
         // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries
-        if (w.data == null && w.post == null && setup(w.url)) { cancel(w.url); return; }
+        if (w.data == null && setup(w.url)) { cancel(w.url); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { handed = null; outside(w.url); return; }
-        if (!setup(w.url)) cancelled = false; // a later attempt in a reused WebView may cancel again
+        if (!setup(w.url)) cancelGen++; // a superseding load voids a queued cancellation
         if (!oauth(w.url)) handed = null; // a new page: a later sign-in to the same address is a new handoff
         want = w; url = w.url; first = w.url; broken = broken && !WebEngine.able(); title = "";
         if (ready && frame != null) go(); else if (!ready) { if (n == 0 && !WebEngine.able()) { none(); return; } look(false); v.invalidate(); }
@@ -264,7 +264,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void go() {
         Load w = want;
         if (w == null) return;
-        if (w.data == null && w.post == null && setup(w.url)) { want = null; cancel(w.url); return; }
+        if (w.data == null && setup(w.url)) { want = null; cancel(w.url); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { want = null; outside(w.url); return; }
         want = null;
         mine = w; ours = true;
@@ -310,19 +310,20 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         return "https".equals(a.getScheme()) && host != null && host.equalsIgnoreCase("accounts.google.com")
             && path != null && (path.startsWith("/EmbeddedSetup") || path.startsWith("/embedded/"));
     }
-    private boolean cancelled;
+    private int cancelGen;
+    /** The account-setup flow itself (microG/Google services), not an arbitrary host app. */
+    private boolean setupCaller() { return "com.google.android.gms".equals(v.getContext().getPackageName()); }
     /** No placeholder and no handoff for a sign-in that cannot complete: finish the hosting activity so the
      *  caller hears RESULT_CANCELED at once instead of waiting on a page that will never return. */
     private void cancel(String u) {
-        if (cancelled) return;
-        cancelled = true;
+        int gen = cancelGen;
         handed = u;
         Log.i("tinydroid", "web: embedded setup cannot complete here, cancelling caller");
         Context c = v.getContext();
         while (c instanceof ContextWrapper && !(c instanceof Activity)) c = ((ContextWrapper) c).getBaseContext();
         if (c instanceof Activity) {
             Activity a = (Activity) c;
-            WebEngine.main.post(() -> { if (!a.isFinishing() && !a.isDestroyed()) { a.setResult(Activity.RESULT_CANCELED); a.finish(); } });
+            WebEngine.main.post(() -> { if (gen == cancelGen && !a.isFinishing() && !a.isDestroyed()) { a.setResult(Activity.RESULT_CANCELED); a.finish(); } });
         } else {
             Log.w("tinydroid", "web: no activity to cancel for embedded setup");
             error(u, "net::ERR_ABORTED", true);
@@ -521,7 +522,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         // somebody goes back to what was given as text
         Load g = main && !red && !m.equals("POST") ? given.get(u) : null;
         if (g != null && !oauth(u) && (ours || q.optBoolean("isSameSite"))) { serve(id, 200, "OK", g.type, null, g.data.getBytes()); return; } // oauth placeholder is served via mine above; a later navigation to it hands outside
-        if (main && !m.equals("POST") && setup(u)) { fail(id, "Aborted"); cancel(u); return; }
+        if (main && setup(u)) { fail(id, "Aborted"); if (setupCaller()) cancel(u); else error(u, "net::ERR_ABORTED", true); return; } // an untrusted page must not close its host; only the account-setup app itself may be cancelled
         if (main && !m.equals("POST") && oauth(u)) { fail(id, "Aborted"); hand(u, user(q)); return; } // only a deliberate click (Sec-Fetch-User) retries; an automatic navigation or placeholder reload stays on the placeholder
         if (u.startsWith("file:")) { file(id, u); return; }
         if (every && !(main && w == null && !ours)) { through(id, u, m, main, red, q, w); return; }
