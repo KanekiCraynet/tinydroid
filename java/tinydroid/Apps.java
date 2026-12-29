@@ -85,7 +85,101 @@ public final class Apps {
         if (n != null) for (String s : n) { String f = Bundles.IN + "/" + s; if (!s.startsWith(".") && Bundles.named(s) && !Bundles.tried.contains(f)) l.add(f.equals(Bundles.wanted) ? 0 : l.size(), f); }
         return l;
     }
-    static App find(String pkg) { for (App a : list()) if (a.pkg.equals(pkg)) return a; return null; }
+    private static final Object scanning = new Object();
+    private static final ThreadLocal<Boolean> looking = new ThreadLocal<>();
+    /** Fresh files a lookup could not resolve, by stamp: they may be any package, so no install may assume they are absent. */
+    private static final java.util.Map<String, String> unknown = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
+    /** Package names of fresh files already parsed, by the same stamp: a miss must not parse them again either. */
+    private static final java.util.Map<String, String> names = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
+    /** When a file that failed transiently may be tried again, by stamp: retryable, but not on every miss. */
+    private static final java.util.Map<String, Long> retry = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
+    /**
+     * What a fresh file is, for the caches above. Length and modification time
+     * alone would survive a file replaced in place with another app of the same
+     * size and a preserved time, and the old name (or an old parse failure)
+     * would then answer for the new app, so the stamp must change whenever the
+     * bytes do, without reading them on the lookup path. Null when no stamp can
+     * be had: the file is then parsed uncached, never skipped.
+     */
+    private static String stamp(String f, File base) {
+        // The file's identity is the stamp where change time can be asked: same
+        // inode, size, bundle size and change time means same bytes, because no
+        // writer can preserve change time -- replacing or repairing contents in
+        // place moves it even when size and modification time are put back.
+        // That is a stat, not a read: a lookup miss must not stream fresh APKs,
+        // however large, just to ask whether they are already known.
+        try {
+            java.nio.file.Path p = base.toPath();
+            java.nio.file.attribute.BasicFileAttributes a = java.nio.file.Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class);
+            return f + " " + a.fileKey() + " " + a.size() + " " + Bundles.size(f) + " " + java.nio.file.Files.getAttribute(p, "unix:ctime");
+        } catch (Exception e) { return fingerprint(f, base); }
+    }
+    /** Where change time cannot be asked: central directory plus the manifest bytes, bounded. */
+    private static String fingerprint(String f, File base) {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(base)) {
+            java.util.zip.ZipEntry manifest = z.getEntry("AndroidManifest.xml");
+            if (manifest == null) return null;
+            java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256");
+            int entries = 0, names = 0;
+            for (java.util.Enumeration<? extends java.util.zip.ZipEntry> i = z.entries(); i.hasMoreElements();) {
+                java.util.zip.ZipEntry e = i.nextElement();
+                byte[] name = e.getName().getBytes("UTF-8");
+                if (++entries > 65536 || (names += name.length) > 4194304) return null;
+                d.update(name);
+                for (long v : new long[] { e.getCrc(), e.getSize(), e.getCompressedSize() })
+                    for (int shift = 56; shift >= 0; shift -= 8) d.update((byte) (v >>> shift));
+            }
+            if (manifest.getSize() <= 16777216) try (InputStream in = z.getInputStream(manifest)) {
+                byte[] b = new byte[65536]; int n;
+                while ((n = in.read(b)) > 0) d.update(b, 0, n);
+            }
+            StringBuilder s = new StringBuilder(f).append(' ').append(Bundles.size(f)).append(' ');
+            for (byte x : d.digest()) s.append(String.format("%02x", x));
+            return s.toString();
+        } catch (Exception e) { return null; }
+    }
+    static App find(String pkg) {
+        if (pkg == null) return null;
+        for (App a : list()) if (a.pkg.equals(pkg)) return a;
+        // An APK lent for this run (--app) is installed from the moment the
+        // device starts, but nobody has looked into it yet: the first app
+        // that asks for it by name must find it, not only adb or the home
+        // screen after they have scanned. (Play services asked for this
+        // way on a fresh device answered "not implemented".)
+        if (Boolean.TRUE.equals(looking.get())) return null;
+        // Another thread may be looking already: wait for it, then ask again,
+        // rather than answering that the app is not there.
+        synchronized (scanning) {
+            for (App a : list()) if (a.pkg.equals(pkg)) return a;
+            looking.set(true);
+            try {
+                for (String f : fresh()) {
+                    if (Bundles.named(f)) continue; // an archive is installed by opening it, not by a lookup
+                    File base = new File(Bundles.base(f));
+                    String stamp = stamp(f, base);
+                    Long again = stamp == null ? null : retry.get(stamp);
+                    if (again != null && again > System.currentTimeMillis()) { unknown.put(stamp, f); continue; }
+                    String name = stamp == null ? null : names.get(stamp);
+                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) { names.put(stamp, name); unknown.remove(stamp); } }
+                    // A failure may be the file (damaged) or the moment (out of
+                    // memory, a transient read error wrapped as a parse failure):
+                    // the exception does not reliably say which, so nothing is
+                    // cached forever against the unchanged APK. It rests for a
+                    // minute instead, so a file that keeps failing is not reparsed
+                    // on every unrelated miss, and is tried again after that.
+                    catch (Throwable e) { if (stamp != null) { retry.put(stamp, System.currentTimeMillis() + 60000); unknown.put(stamp, f); } continue; }
+                    if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
+                    // add() can fail transiently (icon, assets, writing what is known)
+                    // after a successful parse: that is not a parse failure, so it is
+                    // not negative-cached and a later lookup retries it.
+                    App a = add(f);
+                    if (a != null && a.pkg.equals(pkg)) return a;
+                    if (stamp != null) unknown.put(stamp, f);
+                }
+            } finally { looking.remove(); }
+        }
+        return null;
+    }
 
     // ---- what apps take from each other ----
     static final class Door { App app; String name, label; }
@@ -131,6 +225,26 @@ public final class Apps {
         App old = find(pkg);
         boolean parts = apk.isDirectory();
         File to = new File(Bundles.IN, parts ? pkg : pkg + ".apk");
+        // find() answering null is not proof of absence while a fresh installed
+        // APK could not be resolved: it may be this package, and placing over it
+        // would skip the signature check and keep its data. Refuse until it can
+        // be resolved, rather than treating indeterminate as not installed.
+        if (old == null && to.exists()) {
+            String there = names.get(stamp(to.getPath(), new File(Bundles.base(to.getPath()))));
+            if (there == null || there.equals(pkg)) return null;
+        }
+        if (old == null) {
+            java.util.List<java.util.Map.Entry<String, String>> unresolved;
+            synchronized (unknown) { unresolved = new ArrayList<>(unknown.entrySet()); }
+            for (java.util.Map.Entry<String, String> u : unresolved) {
+                // An entry is only about the file as it was when it failed: if the
+                // file has been replaced since, its stamp differs and the entry
+                // says nothing about what is there now.
+                if (!u.getKey().equals(stamp(u.getValue(), new File(Bundles.base(u.getValue()))))) { unknown.remove(u.getKey()); continue; }
+                String name = names.get(u.getKey());
+                if ((name == null || name.equals(pkg)) && fresh().contains(u.getValue())) return null;
+            }
+        }
         to.getParentFile().mkdirs();
         if (old != null) { rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(old); if (parts || !old.file.equals(to.getPath())) rm(new File(old.file)); }
         // one by one: Windows does not rename a folder as long as somebody reads one of the files in it
