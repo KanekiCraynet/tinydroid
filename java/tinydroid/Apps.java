@@ -95,16 +95,14 @@ public final class Apps {
     private static final java.util.Map<String, String[]> stamps = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     /**
      * What a fresh file is, for the caches above: its path, the size of the whole
-     * bundle, and a hash of the base APK's central directory -- every entry's
-     * name, CRC and sizes. That covers the manifest, whose bytes decide the
-     * package name, and everything else a parse can fail on, without
-     * decompressing anything: a lookup miss must not unpack fresh APKs just to
-     * ask whether they are already known. Length and modification time alone
-     * would survive a file replaced in place with another app of the same size
-     * and a preserved time, and the old name (or an old parse failure) would
-     * then answer for the new app; a repaired entry changes its CRC instead.
-     * Null when there is no manifest to name, or the directory is too large to
-     * fingerprint: the file is then parsed uncached, never skipped.
+     * bundle, and a hash of the base APK's bytes. That covers the manifest, whose
+     * bytes decide the package name, and everything else a parse can fail on.
+     * Length and modification time alone would survive a file replaced in place
+     * with another app of the same size and a preserved time, and the old name
+     * (or an old parse failure) would then answer for the new app; repaired or
+     * replaced bytes hash differently instead. Null when the file cannot be
+     * read, or is too large to read for a lookup: it is then parsed uncached,
+     * never skipped.
      */
     private static String stamp(String f, File base) {
         // Opening the zip on every miss is the cost the caches exist to avoid, so
@@ -125,18 +123,16 @@ public final class Apps {
         return stamp;
     }
     private static String fingerprint(String f, File base) {
-        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(base)) {
-            if (z.getEntry("AndroidManifest.xml") == null) return null;
+        // The bytes themselves, not what the zip directory declares about them:
+        // corrupted bytes restored in place to match their declared CRC are a
+        // different app from the one that failed, and only the contents say so.
+        // Read once per file identity (stamp() reuses it while the file is
+        // unchanged); an APK too large to read for a lookup is parsed uncached.
+        if (base.length() > 268435456) return null;
+        try (InputStream in = new FileInputStream(base)) {
             java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256");
-            int entries = 0, names = 0;
-            for (java.util.Enumeration<? extends java.util.zip.ZipEntry> i = z.entries(); i.hasMoreElements();) {
-                java.util.zip.ZipEntry e = i.nextElement();
-                byte[] name = e.getName().getBytes("UTF-8");
-                if (++entries > 65536 || (names += name.length) > 4194304) return null;
-                d.update(name);
-                for (long v : new long[] { e.getCrc(), e.getSize(), e.getCompressedSize() })
-                    for (int shift = 56; shift >= 0; shift -= 8) d.update((byte) (v >>> shift));
-            }
+            byte[] b = new byte[65536]; int n;
+            while ((n = in.read(b)) > 0) d.update(b, 0, n);
             StringBuilder s = new StringBuilder(f).append(' ').append(Bundles.size(f)).append(' ');
             for (byte x : d.digest()) s.append(String.format("%02x", x));
             return s.toString();
