@@ -61,7 +61,8 @@ const place = ([l, t, r, b]) => { if (b - t > c.height / 7) [l, t, b] = [tapped[
 c.onmousedown = e => { if (typing) e.preventDefault(); };
 c.onpointerdown = e => { if (e.button) return; if (half) { $('t').blur(); $('t').focus(); } listen(); down = true; tapped = at(e).split(' ').map(Number); c.setPointerCapture(e.pointerId); say('t 0 ' + at(e)); };
 c.onpointermove = e => down && say('t 2 ' + at(e));
-c.onpointerup = c.onpointercancel = e => { if (down) { down = false; say('t 1 ' + at(e)); } };
+c.onpointerup = e => { if (down) { down = false; say('t 1 ' + at(e)); } };
+c.onpointercancel = e => { if (down) { down = false; say('t 3 ' + at(e)); } };
 c.oncontextmenu = e => { e.preventDefault(); key(4); };
 c.addEventListener('wheel', e => { e.preventDefault(); const far = d => -Math.max(-120, Math.min(120, d)) * 1.4; say(`w ${at(e)} ${far(e.deltaX)} ${far(e.deltaY)} ${+(Math.abs(e.deltaY) + Math.abs(e.deltaX) >= 50)}`); }, { passive: false });
 const key = (k, m) => { say(`k 0 ${k} ${m || 0}`); say(`k 1 ${k} ${m || 0}`); };
