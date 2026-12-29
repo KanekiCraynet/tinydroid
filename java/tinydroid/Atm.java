@@ -576,20 +576,26 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (anew) { }
         else if (t != null && single && t.info.name.equals(info.name)) old = t;
         else if ((f & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 || info.launchMode >= ActivityInfo.LAUNCH_SINGLE_TASK) for (Act a : stack) if (!a.finishing && a.info.name.equals(info.name)) old = a;
+        // A cleared activity may owe a cross-app caller its cancellation:
+        // that caller is reopened to receive it, as finishAndRemoveTask
+        // does, instead of the return file waiting for an unrelated launch.
+        // With several, the lowest in the stack is reopened and the other
+        // return files wait for their app, as in settle().
+        String back = null;
         if (old != null) {
-            for (int k = stack.size() - 1; stack.get(k) != old; k--) { Act a = stack.get(k); if (!a.finishing) { a.finishing = true; settle(a, true); if (a != resumed) destroy(a); } }
-            if (!single && info.launchMode == ActivityInfo.LAUNCH_MULTIPLE && (f & Intent.FLAG_ACTIVITY_SINGLE_TOP) == 0) { old.finishing = true; settle(old, true); if (old != resumed) destroy(old); }
+            for (int k = stack.size() - 1; stack.get(k) != old; k--) { Act a = stack.get(k); if (!a.finishing) { a.finishing = true; String g = settle(a, true); if (g != null) back = g; if (a != resumed) destroy(a); } }
+            if (!single && info.launchMode == ActivityInfo.LAUNCH_MULTIPLE && (f & Intent.FLAG_ACTIVITY_SINGLE_TOP) == 0) { old.finishing = true; String g = settle(old, true); if (g != null) back = g; if (old != resumed) destroy(old); }
             else {
                 ClientTransaction x = tx(old);
-                if (incoming != null && incoming[1] != null && (incoming[6].isEmpty() || incoming[6].equals(info.name))) { settleCaller(old); old.callFile = incoming[0]; old.callPkg = incoming[1]; old.callCls = incoming[2]; old.callReq = Integer.parseInt(incoming[3]); old.callWho = incoming[4]; old.callToken = incoming[5]; incoming = null; }
+                if (incoming != null && incoming[1] != null && (incoming[6].isEmpty() || incoming[6].equals(info.name))) { String g = settleCaller(old); if (g != null) back = g; old.callFile = incoming[0]; old.callPkg = incoming[1]; old.callCls = incoming[2]; old.callReq = Integer.parseInt(incoming[3]); old.callWho = incoming[4]; old.callToken = incoming[5]; incoming = null; }
                 x.addCallback(NewIntentItem.obtain(Collections.singletonList(new ReferrerIntent(i, incoming != null ? incoming[1] : info.packageName)), old == resumed));
                 old.intent = i;
                 send(x);
-                if (old != resumed) next();
+                if (back != null) leave("open " + back); else if (old != resumed) next();
                 return 3; /* START_DELIVERED_TO_TOP */
             }
         }
-        if (anew) for (Act a : new ArrayList<>(stack)) if (!a.finishing) { a.finishing = true; settle(a, false); if (a != resumed) destroy(a); }
+        if (anew) for (Act a : new ArrayList<>(stack)) if (!a.finishing) { a.finishing = true; String g = settle(a, false); if (back == null) back = g; if (a != resumed) destroy(a); }
         Act a = new Act();
         a.info = info; a.intent = i; a.orient = info.screenOrientation; a.options = options;
         if (incoming != null && incoming[1] != null && (incoming[6].isEmpty() || incoming[6].equals(info.name))) { a.callFile = incoming[0]; a.callPkg = incoming[1]; a.callCls = incoming[2]; a.callReq = Integer.parseInt(incoming[3]); a.callWho = incoming[4]; a.callToken = incoming[5]; incoming = null; }
@@ -600,7 +606,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             if (a.to == null && s.callPkg != null && s.callReq >= 0) { a.callFile = s.callFile; a.callPkg = s.callPkg; a.callCls = s.callCls; a.callWho = s.callWho; a.callReq = s.callReq; a.callToken = s.callToken; s.callFile = s.callPkg = s.callCls = s.callWho = s.callToken = null; s.callReq = -1; }
         } }
         stack.add(a);
-        next();
+        if (back != null) leave("open " + back); else next();
         return 0;
     }
     /** From the browser of the computer: "<apk> <address>", an answer for that app, wherever it is now. The host has looked at the address. */

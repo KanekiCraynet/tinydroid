@@ -92,6 +92,10 @@ pub fn reported(z: &Zip) -> Option<(u32, Vec<Vec<u8>>)> {
             for (id, scheme) in SCHEMES {
                 if let Some(v) = found.iter().find(|f| f.0 == id) { return stated(scheme, v.1).map(|c| (scheme, c)); }
             }
+            // A present block with no recognised scheme pair is still a
+            // signing block: it must not fall through to v1 certificates
+            // that anybody could have copied into the archive.
+            return None;
         }
         // A malformed block does not fall back to v1 certificates that
         // anybody could have copied into the archive.
@@ -377,6 +381,47 @@ mod tests {
             assert!(super::read(&z).is_none(), "n={n}");
             assert!(super::reported(&z).is_none(), "reported n={n}");
         }
+    }
+    #[test]
+    fn unrecognised_block_does_not_fall_back_to_v1() {
+        // The same v1 certificate, with and without a footer-valid
+        // signing block whose only pair is not a scheme: without the
+        // block it is reported, with the block nothing is, because a
+        // present but unusable block never falls back to v1.
+        let cert = der(0x30, b"fake-cert");
+        let signed = der(0x30, &[der(0x02, &[1]), der(0x31, &[]), der(0x30, &[]), der(0xa0, &cert)].concat());
+        let pkcs7 = der(0x30, &[der(0x06, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02]), der(0xa0, &signed)].concat());
+        let build = |block: bool| {
+            let name = b"META-INF/CERT.RSA";
+            let mut d = Vec::new();
+            d.extend_from_slice(b"PK\x03\x04"); d.extend_from_slice(&[0; 22]);
+            d.extend_from_slice(&(name.len() as u16).to_le_bytes()); d.extend_from_slice(&[0; 2]);
+            d.extend_from_slice(name); d.extend_from_slice(&pkcs7);
+            if block {
+                let n = 44u64; // one pair of 20 bytes, plus the 24-byte footer
+                d.extend_from_slice(&n.to_le_bytes());
+                d.extend_from_slice(&12u64.to_le_bytes()); d.extend_from_slice(&0x1234_5678u32.to_le_bytes()); d.extend_from_slice(&[0; 8]);
+                d.extend_from_slice(&n.to_le_bytes()); d.extend_from_slice(b"APK Sig Block 42");
+            }
+            let cd = d.len();
+            let mut e = vec![0u8; 46];
+            e[..4].copy_from_slice(b"PK\x01\x02");
+            e[20..24].copy_from_slice(&(pkcs7.len() as u32).to_le_bytes());
+            e[24..28].copy_from_slice(&(pkcs7.len() as u32).to_le_bytes());
+            e[28..30].copy_from_slice(&(name.len() as u16).to_le_bytes());
+            d.extend_from_slice(&e); d.extend_from_slice(name);
+            let size = d.len() - cd;
+            d.extend_from_slice(b"PK\x05\x06"); d.extend_from_slice(&[0; 6]);
+            d.extend_from_slice(&1u16.to_le_bytes());
+            d.extend_from_slice(&(size as u32).to_le_bytes());
+            d.extend_from_slice(&(cd as u32).to_le_bytes());
+            d.extend_from_slice(&[0; 2]);
+            let data: &'static [u8] = Box::leak(d.into_boxed_slice());
+            crate::zip::Zip::parse(data, "crafted").unwrap()
+        };
+        assert_eq!(super::reported(&build(false)).map(|x| x.0), Some(1));
+        assert!(super::reported(&build(true)).is_none());
+        assert!(super::read(&build(true)).is_none());
     }
     fn der(tag: u8, body: &[u8]) -> Vec<u8> {
         let mut o = vec![tag];

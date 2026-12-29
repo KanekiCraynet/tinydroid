@@ -147,6 +147,8 @@ public final class Apps {
         synchronized (retry) { retry.keySet().retainAll(live); }
         synchronized (unknown) { unknown.entrySet().removeIf(e -> !live.contains(e.getKey()) && !fresh.contains(e.getValue())); }
     }
+    /** The package a fresh file states right now, or null when it cannot be parsed: the answer placeOne needs when no stamp ties a cached name to the bytes that are there. */
+    private static String parsedName(String file) { try { return new PackageParser().parsePackage(new File(Bundles.base(file)), 0).packageName; } catch (Throwable e) { return null; } }
     static App find(String pkg) {
         if (pkg == null) return null;
         for (App a : list()) if (a.pkg.equals(pkg)) return a;
@@ -171,10 +173,12 @@ public final class Apps {
                     Long again = stamp == null ? null : retry.get(stamp);
                     if (again != null && again > System.currentTimeMillis()) { unknown.put(stamp, f); continue; }
                     String name = stamp == null ? null : names.get(stamp);
-                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) { names.put(stamp, name); retry.remove(stamp); unknown.remove(stamp); }
+                    if (name == null) try { name = new PackageParser().parsePackage(base, 0).packageName; if (stamp != null) { names.put(stamp, name); retry.remove(stamp); unknown.remove(stamp); } else names.put("\0" + f, name);
                     // Without a stamp this parse cannot be shown to be the file an
                     // unresolved entry is about, so that entry stands: clearing it
                     // by path could clear a real-stamp entry for different bytes.
+                    // Its name is kept under the null-path key, and placeOne
+                    // asks the file again before trusting it there.
                     }
                     // A failure may be the file (damaged) or the moment (out of
                     // memory, a transient read error wrapped as a parse failure):
@@ -182,7 +186,7 @@ public final class Apps {
                     // cached forever against the unchanged APK. It rests for a
                     // minute instead, so a file that keeps failing is not reparsed
                     // on every unrelated miss, and is tried again after that.
-                    catch (Throwable e) { if (stamp != null) retry.put(stamp, System.currentTimeMillis() + 60000); unknown.put(stamp != null ? stamp : "\0" + f, f); continue; }
+                    catch (Throwable e) { if (stamp != null) retry.put(stamp, System.currentTimeMillis() + 60000); else names.remove("\0" + f); unknown.put(stamp != null ? stamp : "\0" + f, f); continue; }
                     if (!pkg.equals(name)) continue; // somebody else: leave its icon and filters to the home screen
                     // add() can fail transiently (icon, assets, writing what is known)
                     // after a successful parse: that is not a parse failure, so it is
@@ -265,7 +269,9 @@ public final class Apps {
         // would skip the signature check and keep its data. Refuse until it can
         // be resolved, rather than treating indeterminate as not installed.
         if (old == null && to.exists()) {
-            String there = names.get(stamp(to.getPath(), new File(Bundles.base(to.getPath()))));
+            String at = stamp(to.getPath(), new File(Bundles.base(to.getPath())));
+            String there = at == null ? null : names.get(at);
+            if (there == null) there = parsedName(to.getPath());
             if (there == null || there.equals(pkg)) return null;
         }
         if (old == null) {
@@ -277,8 +283,15 @@ public final class Apps {
                 // says nothing about what is there now. Without a stamp that
                 // cannot be shown either way, so the entry stands.
                 String now = stamp(u.getValue(), new File(Bundles.base(u.getValue())));
-                if (now == null ? !u.getKey().equals("\0" + u.getValue()) : !u.getKey().equals(now)) { unknown.remove(u.getKey()); continue; }
+                // Only a stamp that differs proves the file was replaced.
+                // Without one the entry stands, real-stamp entries included.
+                if (now != null && !u.getKey().equals(now)) { unknown.remove(u.getKey()); continue; }
                 String name = names.get(u.getKey());
+                // A name cached under the null-path key may be for bytes
+                // since replaced, and a real-stamp entry may have no name
+                // at all: ask the file itself before letting it clear, or
+                // block, this install. A matching stamp needs no asking.
+                if (now == null || name == null) name = parsedName(u.getValue());
                 if ((name == null || name.equals(pkg)) && fresh().contains(u.getValue())) return null;
             }
         }
@@ -305,9 +318,13 @@ public final class Apps {
         // The old app waits aside, whole, until the new one is known good.
         File bakState = new File(state(pkg).getPath() + tag), bakLib = new File("/data/app-lib/" + pkg + tag), bakFile = new File(Bundles.IN, tag + "-old");
         java.util.Map<String, byte[]> record = new java.util.HashMap<>();
+        // A record that is there but cannot be read is not an absent one:
+        // rollback must leave it in place, never delete it as if the old
+        // app had none.
+        java.util.Set<String> unreadable = new java.util.HashSet<>();
         if (old != null) for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
             File f = new File(DIR, key(old.file) + ext);
-            try { if (f.exists()) record.put(ext, java.nio.file.Files.readAllBytes(f.toPath())); } catch (IOException e) { }
+            try { if (f.exists()) record.put(ext, java.nio.file.Files.readAllBytes(f.toPath())); } catch (IOException e) { unreadable.add(ext); android.util.Log.e("tinydroid", "cannot read record " + f + " before install; rollback will leave it in place", e); }
         }
         boolean toThere = to.exists();
         boolean stateAside = old == null || moveAside(state(pkg), bakState);
@@ -344,7 +361,9 @@ public final class Apps {
                 if (libAside) back &= restore(bakLib, new File("/data/app-lib/" + pkg), "libraries of " + pkg);
                 for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
                     File f = new File(DIR, key(old.file) + ext);
-                    if (record.containsKey(ext)) { if (!write(f, record.get(ext))) android.util.Log.e("tinydroid", "cannot restore record " + f); } else f.delete();
+                    if (record.containsKey(ext)) { if (!write(f, record.get(ext))) android.util.Log.e("tinydroid", "cannot restore record " + f); }
+                    else if (unreadable.contains(ext)) android.util.Log.e("tinydroid", "record " + f + " was unreadable before install; leaving it in place");
+                    else f.delete();
                 }
                 // Not back whole: no later install may assume this package
                 // is absent while its backup waits to be restored.
