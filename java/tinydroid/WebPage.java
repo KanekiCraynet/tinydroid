@@ -1,7 +1,9 @@
 // Modifications in this fork: Copyright (C) 2026 Dzakri Phalosa Nugroho, AGPL-3.0-only (see LICENSING.md). Upstream portions remain Apache-2.0, Copyright The Tinydroid Authors.
 package tinydroid;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.graphics.*;
 import android.net.Uri;
@@ -57,7 +59,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         see(x);
     }
     private void see(boolean x) {
-        if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
+        if (x && url != null && setup(url)) { if (setupCaller() && !given.containsKey(url) && !(want != null && want.data != null) && !(mine != null && mine.data != null)) cancel(url); } // setup never hands off; a page the app itself gave as text is not a setup load
+        else if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
         if (x && n == 0 && (want != null || url != null) && !broken) begin();
         if (x == seen) return;
         seen = x;
@@ -246,9 +249,12 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     // ---- loading ----
     private void load(Load w) {
         if (w.url == null) return;
+        cancelGen++; // any superseding load voids a queued cancellation
         // OAuth / sign-in must not run in an embedded WebView (Google secure-browser
         // policy, RFC 8252 external user-agent): hand it to the real browser instead.
-        // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries
+        // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries.
+        // Setup is the exception, POST included: it cannot complete embedded either, so it is cancelled/aborted below.
+        if (w.data == null && setup(w.url)) { want = null; url = w.url; if (setupCaller()) cancel(w.url); else abort(w.url); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { handed = null; outside(w.url); return; }
         if (!oauth(w.url)) handed = null; // a new page: a later sign-in to the same address is a new handoff
         want = w; url = w.url; first = w.url; broken = broken && !WebEngine.able(); title = "";
@@ -259,6 +265,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void go() {
         Load w = want;
         if (w == null) return;
+        if (w.data == null && setup(w.url)) { want = null; if (setupCaller()) cancel(w.url); else abort(w.url); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { want = null; outside(w.url); return; }
         want = null;
         mine = w; ours = true;
@@ -295,6 +302,40 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
             && type != null && (type.equals("code") || type.startsWith("code ") || type.equals("token") || type.equals("id_token") || type.contains("id_token"));
     }
     private String handed; private long handedAt;
+    /** Google device account setup (EmbeddedSetup) has no redirect back to the app: completing it in an external
+     *  browser creates no in-app account, and loading it embedded is blocked. It can never complete here. */
+    static boolean setup(String u) {
+        if (u == null) return false;
+        Uri a = Uri.parse(u);
+        String host = a.getHost(), path = a.getPath();
+        return "https".equals(a.getScheme()) && host != null && host.equalsIgnoreCase("accounts.google.com")
+            && path != null && (path.startsWith("/EmbeddedSetup") || path.startsWith("/embedded/"));
+    }
+    private int cancelGen;
+    /** An aborted load still hears the paired page callbacks, as in none(). */
+    private void abort(String u) {
+        if (c == null) return;
+        int gen = cancelGen;
+        WebEngine.main.post(() -> { if (gen == cancelGen && c != null) { c.onPageStarted(v, u, null); error(u, "net::ERR_ABORTED", true); if (c != null) c.onPageFinished(v, u); } });
+    }
+    /** The account-setup flow itself (microG/Google services), not an arbitrary host app. */
+    private boolean setupCaller() { return "com.google.android.gms".equals(v.getContext().getPackageName()); }
+    /** No placeholder and no handoff for a sign-in that cannot complete: finish the hosting activity so the
+     *  caller hears RESULT_CANCELED at once instead of waiting on a page that will never return. */
+    private void cancel(String u) {
+        int gen = cancelGen;
+        handed = u;
+        Log.i("tinydroid", "web: embedded setup cannot complete here, cancelling caller");
+        Context c = v.getContext();
+        while (c instanceof ContextWrapper && !(c instanceof Activity)) c = ((ContextWrapper) c).getBaseContext();
+        if (c instanceof Activity) {
+            Activity a = (Activity) c;
+            WebEngine.main.post(() -> { if (gen == cancelGen && !a.isFinishing() && !a.isDestroyed()) { a.setResult(Activity.RESULT_CANCELED); a.finish(); } });
+        } else {
+            Log.w("tinydroid", "web: no activity to cancel for embedded setup");
+            abort(u);
+        }
+    }
     /** Open an authorization page in the real browser (serve client / host), once per page. */
     private void hand(String u, boolean force) {
         long now = SystemClock.uptimeMillis();
@@ -339,8 +380,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         w.base = b; w.data = d == null ? "" : d; w.keep = h; w.type = (m == null || m.isEmpty() ? "text/html" : m) + ";charset=utf-8"; w.url = web(b) ? b : h == null || h.isEmpty() ? "about:blank" : h;
         load(w);
     }
-    public void reload() { broken = false; if (ready) { ours = true; mine = null; firm("Page.reload", null, () -> true); } else { want = again(); if (want != null) load(want); } }
-    public void stopLoading() { if (ready) say("Page.stopLoading", null, null); want = null; }
+    public void reload() { cancelGen++; broken = false; if (ready) { ours = true; mine = null; firm("Page.reload", null, () -> true); } else { want = again(); if (want != null) load(want); } }
+    public void stopLoading() { cancelGen++; if (ready) say("Page.stopLoading", null, null); want = null; }
 
     // ---- what it says ----
     private String failed; private boolean loading, sick;
@@ -487,7 +528,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         if (doc && !red && w != null && w.data != null && (u.equals(w.base) || same(u, w.base))) { mine = null; serve(id, 200, "OK", w.type, null, w.data.getBytes()); return; }
         // somebody goes back to what was given as text
         Load g = main && !red && !m.equals("POST") ? given.get(u) : null;
-        if (g != null && !oauth(u) && (ours || q.optBoolean("isSameSite"))) { serve(id, 200, "OK", g.type, null, g.data.getBytes()); return; } // oauth placeholder is served via mine above; a later navigation to it hands outside
+        if (g != null && (!oauth(u) || setup(u)) && (ours || q.optBoolean("isSameSite"))) { serve(id, 200, "OK", g.type, null, g.data.getBytes()); return; } // oauth placeholder is served via mine above; a later navigation to it hands outside
+        if (main && setup(u)) { fail(id, "Aborted"); if (setupCaller()) cancel(u); else error(u, "net::ERR_ABORTED", true); return; } // an untrusted page must not close its host; only the account-setup app itself may be cancelled
         if (main && !m.equals("POST") && oauth(u)) { fail(id, "Aborted"); hand(u, user(q)); return; } // only a deliberate click (Sec-Fetch-User) retries; an automatic navigation or placeholder reload stays on the placeholder
         if (u.startsWith("file:")) { file(id, u); return; }
         if (every && !(main && w == null && !ours)) { through(id, u, m, main, red, q, w); return; }
@@ -605,7 +647,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     public boolean canGoBackOrForward(int k) { return been != null && at + k >= 0 && at + k < been.length(); }
     public void goBack() { goBackOrForward(-1); }
     public void goForward() { goBackOrForward(1); }
-    public void goBackOrForward(int k) { if (!canGoBackOrForward(k) || !ready) return; at += k; ours = true; mine = null; firm("Page.navigateToHistoryEntry", o("entryId", been.optJSONObject(at).optInt("id")), () -> true); }
+    public void goBackOrForward(int k) { if (!canGoBackOrForward(k) || !ready) return; cancelGen++; at += k; ours = true; mine = null; firm("Page.navigateToHistoryEntry", o("entryId", been.optJSONObject(at).optInt("id")), () -> true); }
     public void clearHistory() { if (ready) say("Page.resetNavigationHistory", null, null); if (been != null) { JSONObject e = been.optJSONObject(at); been = new JSONArray(); if (e != null) been.put(e); at = 0; } }
     private final class Item extends WebHistoryItem {
         final String u, t; Item(String u, String t) { this.u = u; this.t = t; }
@@ -980,5 +1022,5 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     public void clearCache(boolean files) { if (ready) { say("Network.clearBrowserCache", null, null); } }
     public void onPause() { }
     public void onResume() { look(false); }
-    public void destroy() { if (dead) return; dead = true; want = null; late.clear(); c = null; cc = null; seen = false; ready = false; WebEngine.shut(this); shown = null; bridge.end(); }
+    public void destroy() { if (dead) return; cancelGen++; dead = true; want = null; late.clear(); c = null; cc = null; seen = false; ready = false; WebEngine.shut(this); shown = null; bridge.end(); }
 }
