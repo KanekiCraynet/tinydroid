@@ -59,7 +59,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         see(x);
     }
     private void see(boolean x) {
-        if (x && url != null && setup(url) && setupCaller() && !given.containsKey(url)) cancel(url);
+        if (x && url != null && setup(url)) { if (setupCaller() && !given.containsKey(url)) cancel(url); } // setup never hands off
         else if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
         if (x && n == 0 && (want != null || url != null) && !broken) begin();
         if (x == seen) return;
@@ -253,7 +253,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         // OAuth / sign-in must not run in an embedded WebView (Google secure-browser
         // policy, RFC 8252 external user-agent): hand it to the real browser instead.
         // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries
-        if (w.data == null && setup(w.url)) { if (setupCaller()) cancel(w.url); else error(w.url, "net::ERR_ABORTED", true); return; }
+        if (w.data == null && setup(w.url)) { want = null; url = w.url; if (setupCaller()) cancel(w.url); else error(w.url, "net::ERR_ABORTED", true); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { handed = null; outside(w.url); return; }
         if (!oauth(w.url)) handed = null; // a new page: a later sign-in to the same address is a new handoff
         want = w; url = w.url; first = w.url; broken = broken && !WebEngine.able(); title = "";
