@@ -259,6 +259,8 @@ fn rsa(alg: u32, kind: u8, k: &[u8], signed: &[u8], sig: &[u8]) -> bool {
     let mlen = modulus.iter().skip_while(|x| **x == 0).count();
     let elen = exponent.iter().skip_while(|x| **x == 0).count();
     if m.is_empty() || e.is_empty() || mlen > 1024 || elen > 8 || e == [1] || sig.len() > modulus.len() || !bn::cmp(&int(sig), &m).is_lt() { return false; }
+    let top = modulus.iter().find(|x| **x != 0).copied().unwrap_or(0);
+    let modulus_bits = (mlen - 1) * 8 + (8 - top.leading_zeros() as usize);
     let em = padded(&bn::modexp(&int(sig), &e, &m), modulus.iter().skip_while(|x| **x == 0).count());
     let digest = hash(kind, signed);
     if alg == 0x0103 || alg == 0x0104 {
@@ -266,17 +268,38 @@ fn rsa(alg: u32, kind: u8, k: &[u8], signed: &[u8], sig: &[u8]) -> bool {
         let tail = [prefix, &digest].concat();
         return em.len() > tail.len() + 10 && em[0] == 0 && em[1] == 1 && em[2..em.len() - tail.len() - 1].iter().all(|x| *x == 0xff) && em[em.len() - tail.len() - 1] == 0 && em.ends_with(&tail);
     }
-    // RSASSA-PSS, salt as long as the digest, as the signing scheme uses.
+    pss(&em, modulus_bits, kind, &digest)
+}
+/// EMSA-PSS verification (RFC 8017 9.1.2), salt as long as the digest,
+/// as the signing scheme uses. `em` is the RSA result padded to the
+/// modulus length; the encoded message itself is emLen octets, where
+/// emBits is one less than the modulus bit length, so a modulus whose
+/// bit length is 1 mod 8 leaves a leading zero octet outside it.
+fn pss(em: &[u8], modulus_bits: usize, kind: u8, digest: &[u8]) -> bool {
     let hlen = digest.len();
+    if modulus_bits == 0 { return false; }
+    let em_len = (modulus_bits + 6) / 8; // ceil((modulus_bits - 1) / 8)
+    if em.len() < em_len || em[..em.len() - em_len].iter().any(|x| *x != 0) { return false; }
+    let em = &em[em.len() - em_len..];
     if em.len() < 2 * hlen + 2 || *em.last().unwrap() != 0xbc { return false; }
     let (masked, h) = em.split_at(em.len() - hlen - 1);
     let h = &h[..hlen];
+    // The 8*emLen - emBits leftmost bits lie outside the encoded
+    // message: the encoder clears them in maskedDB, so a set bit there
+    // is inconsistent. After unmasking those positions hold MGF bits,
+    // not zeros, so they are cleared in DB without being checked.
+    // Clearing only the top bit would leave the rest of them in the
+    // padding check for any modulus whose bit length is not a
+    // multiple of 8, refusing valid signatures and accepting a
+    // maskedDB whose other leading bits were tampered with.
+    let leading = 8 * em_len - (modulus_bits - 1);
+    if leading > 0 && masked[0] >> (8 - leading) != 0 { return false; }
     let mut db: Vec<u8> = masked.iter().zip(mgf1(kind, h, masked.len())).map(|(a, b)| a ^ b).collect();
-    db[0] &= 0x7f; // the modulus leaves at least the top bit clear
+    if leading > 0 { db[0] &= 0xff >> leading; }
     let salt = &db[db.len() - hlen..];
     if db[..db.len() - hlen - 1].iter().any(|x| *x != 0) || db[db.len() - hlen - 1] != 1 { return false; }
     let mut m = vec![0; 8];
-    m.extend(&digest);
+    m.extend(digest);
     m.extend(salt);
     hash(kind, &m) == h
 }
@@ -436,6 +459,60 @@ mod tests {
         let pkcs7 = der(0x30, &[der(0x06, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02]), der(0xa0, &signed)].concat());
         assert_eq!(super::pkcs7_certs(&pkcs7), Some(vec![cert]));
         assert_eq!(super::pkcs7_certs(&pkcs7[..pkcs7.len() - 1]), None);
+    }
+    #[test]
+    fn pss_leading_bits_follow_modulus() {
+        // Crafted encoded messages, no key needed: DB is zero padding,
+        // 0x01 and a digest-length salt, masked with MGF1, its leading
+        // bits cleared as the encoder clears them. The salt is searched
+        // so the MGF's leading bits are exactly `want`, which is what
+        // the unmasked DB then carries in those positions.
+        let digest = super::hash(super::SHA256, b"signed");
+        let build = |modulus_bits: usize, top_mask: u8, want: u8| -> Vec<u8> {
+            let db_len = (modulus_bits + 6) / 8 - 33;
+            for n in 0u32.. {
+                let mut salt = vec![0u8; 32];
+                salt[..4].copy_from_slice(&n.to_be_bytes());
+                let mut m = vec![0; 8];
+                m.extend(&digest);
+                m.extend(&salt);
+                let h = super::hash(super::SHA256, &m);
+                let mask = super::mgf1(super::SHA256, &h, db_len);
+                if mask[0] & top_mask != want { continue; }
+                let mut db = vec![0u8; db_len];
+                db[db_len - 33] = 1;
+                db[db_len - 32..].copy_from_slice(&salt);
+                let mut em: Vec<u8> = db.iter().zip(&mask).map(|(a, b)| a ^ b).collect();
+                em[0] &= !top_mask;
+                em.extend(&h);
+                em.push(0xbc);
+                return em;
+            }
+            unreachable!()
+        };
+        // 2035-bit modulus: emLen 255, six leading bits. The MGF sets
+        // exactly one of them, so clearing only the top bit would leave
+        // it in the padding and refuse this valid message, while
+        // setting that bit in maskedDB would unmask to clean padding
+        // and be accepted without the leading-bit check.
+        let em = build(2035, 0xfc, 0x04);
+        assert!(super::pss(&em, 2035, super::SHA256, &digest));
+        let mut bad = em.clone();
+        bad[0] |= 0x04;
+        assert!(!super::pss(&bad, 2035, super::SHA256, &digest));
+        // 2048-bit modulus: the usual single leading bit.
+        let em = build(2048, 0x80, 0x80);
+        assert!(super::pss(&em, 2048, super::SHA256, &digest));
+        let mut bad = em.clone();
+        bad[0] |= 0x80;
+        assert!(!super::pss(&bad, 2048, super::SHA256, &digest));
+        // 2049-bit modulus: emLen 256 inside a 257-octet result, no
+        // leading bits, and the octet outside the message must be zero.
+        let mut em = vec![0u8];
+        em.extend(build(2049, 0, 0));
+        assert!(super::pss(&em, 2049, super::SHA256, &digest));
+        em[0] = 1;
+        assert!(!super::pss(&em, 2049, super::SHA256, &digest));
     }
     #[test]
     fn rsa_work_is_bounded() {

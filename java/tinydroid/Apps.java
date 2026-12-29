@@ -355,23 +355,52 @@ public final class Apps {
             boolean returned = true;
             if (moved && !parts) returned = Store.move(to, stage);
             else for (File x : inPlace) returned &= Store.move(x, new File(stage, x.getName()));
-            if (ours && returned) rm(to);
-            if (!returned) android.util.Log.e("tinydroid", "new app could not go back to " + apk + "; kept at " + to);
+            // What could not go back is stranded at `to`. Move it aside
+            // into a hidden quarantine if it will move at all, so `to`
+            // can be cleared and the old app restored whole; both copies
+            // are preserved either way, and nothing stranded is deleted.
+            File stranded = new File(Bundles.IN, tag + "-stranded");
+            boolean clear = returned;
+            if (!returned) {
+                clear = true;
+                boolean aside = false;
+                if (moved && !parts) { if (to.exists()) { aside = Store.move(to, stranded); clear = aside; } }
+                else for (File x : inPlace) if (x.exists()) { stranded.mkdirs(); if (Store.move(x, new File(stranded, x.getName()))) aside = true; else clear = false; }
+                if (!clear) android.util.Log.e("tinydroid", "new app could not go back to " + apk + " or aside to " + stranded + "; kept at " + to);
+                else if (aside) android.util.Log.e("tinydroid", "new app could not go back to " + apk + "; kept at " + stranded);
+            }
+            if (ours && clear) rm(to);
             unstage(apk, stage, parts);
+            // Stranded at `to`, the new app may be this package as far as
+            // any later install can tell: it must not assume absence.
+            // Keyed by stamp where one can be had, so the entry stands
+            // while those exact bytes are there and only then.
+            if (!clear) { String stamp = stamp(to.getPath(), new File(Bundles.base(to.getPath()))); unknown.put(stamp != null ? stamp : "\0" + to.getPath(), to.getPath()); }
             if (old != null) {
-                boolean back = true;
-                if (fileAside) back &= restore(bakFile, new File(old.file), "app " + pkg);
-                if (stateAside) back &= restore(bakState, state(pkg), "state of " + pkg);
-                if (libAside) back &= restore(bakLib, new File("/data/app-lib/" + pkg), "libraries of " + pkg);
-                for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
-                    File f = new File(DIR, key(old.file) + ext);
-                    if (record.containsKey(ext)) { if (!write(f, record.get(ext))) android.util.Log.e("tinydroid", "cannot restore record " + f); }
-                    else if (unreadable.contains(ext)) android.util.Log.e("tinydroid", "record " + f + " was unreadable before install; leaving it in place");
-                    else f.delete();
+                // Restoring the old backup into a `to` that still holds
+                // stranded parts of the new app would merge the two into
+                // one mixed installation. Keep the backup aside -- app,
+                // state and libraries, with the record left unwritten --
+                // logged and marked unknown above, until it can be
+                // restored into a clean place.
+                boolean mixed = !clear && fileAside && old.file.equals(to.getPath());
+                if (mixed) {
+                    android.util.Log.e("tinydroid", "old app " + pkg + " not restored into mixed " + to + "; backups kept aside at " + bakFile + ", " + bakState + " and " + bakLib);
+                } else {
+                    boolean back = true;
+                    if (fileAside) back &= restore(bakFile, new File(old.file), "app " + pkg);
+                    if (stateAside) back &= restore(bakState, state(pkg), "state of " + pkg);
+                    if (libAside) back &= restore(bakLib, new File("/data/app-lib/" + pkg), "libraries of " + pkg);
+                    for (String ext : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) {
+                        File f = new File(DIR, key(old.file) + ext);
+                        if (record.containsKey(ext)) { if (!write(f, record.get(ext))) android.util.Log.e("tinydroid", "cannot restore record " + f); }
+                        else if (unreadable.contains(ext)) android.util.Log.e("tinydroid", "record " + f + " was unreadable before install; leaving it in place");
+                        else f.delete();
+                    }
+                    // Not back whole: no later install may assume this package
+                    // is absent while its backup waits to be restored.
+                    if (!back) unknown.put("\0" + old.file, old.file);
                 }
-                // Not back whole: no later install may assume this package
-                // is absent while its backup waits to be restored.
-                if (!back) unknown.put("\0" + old.file, old.file);
             }
             return null;
         }
