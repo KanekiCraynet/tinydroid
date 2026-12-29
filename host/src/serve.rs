@@ -55,6 +55,12 @@ impl Client {
         while !self.out.is_empty() { match sock::send(h, &self.out) { Ok(0) => return false, Ok(n) => { self.out.drain(..n); } Err(11) => break, Err(4) => {} Err(_) => return false } }
         true
     }
+    /// A control frame, which may sit between fragments: a ping is
+    /// answered with a pong carrying its payload, a pong needs nothing,
+    /// a close ends the connection. False when it is over.
+    fn answer(&mut self, op: u8, d: &[u8]) -> bool {
+        match op { 9 => { self.send(10, d); true } 10 => true, 8 => false, _ => true }
+    }
     /// Answers plain requests and turns one into a web socket.
     fn hello(&mut self) -> bool {
         let e = match self.inp.windows(4).position(|w| w == b"\r\n\r\n") { Some(e) => e, None => return self.inp.len() < 16384 };
@@ -169,7 +175,7 @@ impl Serve {
         let mut ok = c.flow();
         loop {
             let (op, d) = match c.next() { Ok(Some(m)) => m, Ok(None) => break, Err(()) => { ok = false; break; } };
-            if op == 8 { ok = false; break; }
+            if op >= 8 { if !c.answer(op, &d) { ok = false; break; } continue; }
             if op == 2 {
                 // a piece of a file; the page sends the next one when this one is written
                 if let Some(g) = &mut c.gift { if d.len() as u64 <= g.left && g.f.write_all(&d).is_ok() { g.left -= d.len() as u64; } }
@@ -251,6 +257,27 @@ mod tests {
         assert_eq!(c.next(), Ok(Some((9, vec![]))));
         assert_eq!(c.next(), Ok(Some((1, b"hello world".to_vec()))));
         assert_eq!(c.next(), Ok(None));
+    }
+    #[test]
+    fn ping_between_fragments_is_answered() {
+        let mut inp = frame(false, 1, b"hel");
+        inp.extend(frame(true, 9, b"still there?"));
+        inp.extend(frame(true, 10, b"unsolicited"));
+        inp.extend(frame(true, 0, b"lo"));
+        let mut c = client(inp);
+        let (op, d) = c.next().unwrap().unwrap();
+        assert_eq!((op, d.as_slice()), (9, b"still there?".as_slice()));
+        assert!(c.answer(op, &d));
+        // one pong frame, unmasked, carrying the ping payload
+        let mut pong = vec![0x8a, 12];
+        pong.extend(b"still there?");
+        assert_eq!(c.out, pong);
+        let (op, d) = c.next().unwrap().unwrap();
+        assert_eq!(op, 10);
+        assert!(c.answer(op, &d));
+        assert_eq!(c.out, pong); // a pong is not answered
+        assert_eq!(c.next(), Ok(Some((1, b"hello".to_vec()))));
+        assert!(!c.answer(8, b""));
     }
     #[test]
     fn exactly_max_frame_arrives() {
