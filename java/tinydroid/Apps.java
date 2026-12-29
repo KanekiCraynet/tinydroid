@@ -229,10 +229,21 @@ public final class Apps {
         // APK could not be resolved: it may be this package, and placing over it
         // would skip the signature check and keep its data. Refuse until it can
         // be resolved, rather than treating indeterminate as not installed.
-        if (old == null && to.exists()) return null;
-        if (old == null) for (java.util.Map.Entry<String, String> u : unknown.entrySet()) {
-            String name = names.get(u.getKey());
-            if ((name == null || name.equals(pkg)) && fresh().contains(u.getValue())) return null;
+        if (old == null && to.exists()) {
+            String there = names.get(stamp(to.getPath(), new File(Bundles.base(to.getPath()))));
+            if (there == null || there.equals(pkg)) return null;
+        }
+        if (old == null) {
+            java.util.List<java.util.Map.Entry<String, String>> unresolved;
+            synchronized (unknown) { unresolved = new ArrayList<>(unknown.entrySet()); }
+            for (java.util.Map.Entry<String, String> u : unresolved) {
+                // An entry is only about the file as it was when it failed: if the
+                // file has been replaced since, its stamp differs and the entry
+                // says nothing about what is there now.
+                if (!u.getKey().equals(stamp(u.getValue(), new File(Bundles.base(u.getValue()))))) { unknown.remove(u.getKey()); continue; }
+                String name = names.get(u.getKey());
+                if ((name == null || name.equals(pkg)) && fresh().contains(u.getValue())) return null;
+            }
         }
         to.getParentFile().mkdirs();
         if (old != null) { rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(old); if (parts || !old.file.equals(to.getPath())) rm(new File(old.file)); }
