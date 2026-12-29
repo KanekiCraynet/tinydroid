@@ -85,7 +85,20 @@ public final class Apps {
         if (n != null) for (String s : n) { String f = Bundles.IN + "/" + s; if (!s.startsWith(".") && Bundles.named(s) && !Bundles.tried.contains(f)) l.add(f.equals(Bundles.wanted) ? 0 : l.size(), f); }
         return l;
     }
-    static App find(String pkg) { for (App a : list()) if (a.pkg.equals(pkg)) return a; return null; }
+    private static boolean looking;
+    static App find(String pkg) {
+        for (App a : list()) if (a.pkg.equals(pkg)) return a;
+        // An APK lent for this run (--app) is installed from the moment the
+        // device starts, but nobody has looked into it yet: the first app
+        // that asks for it by name must find it, not only adb or the home
+        // screen after they have scanned. (Play services asked for this
+        // way on a fresh device answered "not implemented".)
+        if (looking) return null;
+        looking = true;
+        try { for (String f : fresh()) { App a = add(f); if (a != null && a.pkg.equals(pkg)) return a; } }
+        finally { looking = false; }
+        return null;
+    }
 
     // ---- what apps take from each other ----
     static final class Door { App app; String name, label; }
