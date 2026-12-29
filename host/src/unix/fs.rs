@@ -479,6 +479,24 @@ impl Fs for HostFs {
     fn truncate(&mut self, h: u32, len: u64) -> Result<(), i32> {
         if unsafe { libc::ftruncate(self.fd(h)?, len as i64) } < 0 { Err(last()) } else { Ok(()) }
     }
+    fn reserve(&mut self, h: u32, at: u64, len: u64, keep: bool) -> Result<(), i32> {
+        // a big reservation does not belong in memory: it moves to the disk first, as a big write does
+        if self.fds.get(h as usize).and_then(|x| x.as_ref()).map_or(false, |f| f.ram) && at + len > disk::BIG { let _ = self.spill(h); }
+        let r = unsafe { libc::fallocate(self.fd(h)?, if keep { 1 } else { 0 }, at as i64, len as i64) };
+        if r == 0 { return Ok(()); }
+        let e = last();
+        if e == 28 && self.fds[h as usize].as_ref().map_or(false, |f| f.ram) { self.spill(h)?; return self.reserve(h, at, len, keep); }
+        if e != 95 && e != 38 { return Err(e); } // the filesystem cannot reserve: write the room out instead
+        let size = self.fstat(h)?.size;
+        let end = at + len;
+        if end > size {
+            let zeros = [0u8; 8192];
+            let mut p = size;
+            while p < end { let n = ((end - p) as usize).min(zeros.len()); self.write(h, p, &zeros[..n])?; p += n as u64; }
+            if keep { self.truncate(h, size)?; }
+        }
+        Ok(())
+    }
     fn sync(&mut self) { for (_, (d, _)) in std::mem::take(&mut self.later) { unsafe { libc::sync_file_range(d, 0, 0, 2); libc::close(d); } } }
     fn list(&mut self, path: &str) -> Result<Vec<String>, i32> { self.letters(path, true); let mut v = names(&self.real(path).0)?; if crate::vault::above(path) { v.retain(|n| !crate::vault::ours(&format!("{}/{n}", norm(path)))); } let pre = format!("{}/", norm(path)); v.extend(self.extra.keys().filter_map(|k| k.strip_prefix(&pre)).filter(|k| !k.contains('/')).map(|k| k.to_string())); if self.pc.is_some() && matches!(pre.as_str(), "/sdcard/" | "/storage/emulated/0/") { v.push("Computer".into()); } v.sort(); v.dedup(); Ok(v) }
     fn mkdir(&mut self, path: &str) -> Result<(), i32> { let (p, w) = self.real(path); if !w { return Err(30); } std::fs::DirBuilder::new().mode(most(path)).create(p).map_err(e) }

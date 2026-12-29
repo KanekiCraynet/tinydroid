@@ -1,0 +1,13 @@
+{
+  "include_files": [
+    "java/*",
+    "host/src/*",
+    ".github/workflows/*",
+    "tests/*.sh",
+    "tests/*.py",
+    "tools/dev/*",
+    "LICENSING.md",
+    "lang/*",
+    "core/src/*"
+  ]
+}

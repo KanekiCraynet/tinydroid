@@ -28,8 +28,8 @@ class Text {
             // where the text itself says so, in every language
             int half = (int) p.measureText("pertanggung") + 12; eq(cut.apply(new Object[] { "pertanggung\u00adjawaban", half, simple, full }), "pertanggung\u00ad|jawaban");
             // the hyphen has a width, and one sees it
-            float a = p.measureText("word"); p.setEndHyphenEdit(android.graphics.Paint.END_HYPHEN_EDIT_INSERT_HYPHEN); float b = p.measureText("word"); float[] v = new float[4]; p.getTextWidths("word", v); eq(b > a + 3, true); eq(Math.abs(v[0] + v[1] + v[2] + v[3] - b) < 0.01f, true);
-            android.graphics.Bitmap g = android.graphics.Bitmap.createBitmap(100, 40, android.graphics.Bitmap.Config.ARGB_8888); new android.graphics.Canvas(g).drawText("word", 0, 30, p); boolean ink = false; for (int x = (int) a + 1; x < b; x++) for (int y = 0; y < 40; y++) ink |= g.getPixel(x, y) != 0; eq(ink, true);
+            float a = p.measureText("kata"); p.setEndHyphenEdit(android.graphics.Paint.END_HYPHEN_EDIT_INSERT_HYPHEN); float b = p.measureText("kata"); float[] v = new float[4]; p.getTextWidths("kata", v); eq(b > a + 3, true); eq(Math.abs(v[0] + v[1] + v[2] + v[3] - b) < 0.01f, true);
+            android.graphics.Bitmap g = android.graphics.Bitmap.createBitmap(100, 40, android.graphics.Bitmap.Config.ARGB_8888); new android.graphics.Canvas(g).drawText("kata", 0, 30, p); boolean ink = false; for (int x = (int) a + 1; x < b; x++) for (int y = 0; y < 40; y++) ink |= g.getPixel(x, y) != 0; eq(ink, true);
         });
         s.test("where text may be cut", () -> {
             BreakIterator l = BreakIterator.getLineInstance(Locale.US), c = BreakIterator.getCharacterInstance(Locale.US);

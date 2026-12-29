@@ -44,7 +44,7 @@ static int run(int n, char **a, char **e) {
     // much on the error output, whoever reads that
     if (n > 1 && !strcmp(a[1], "ribut")) { char b[1000]; for (int i = 0; i < 1000; i++) b[i] = 'e'; for (int i = 0; i < 400; i++) write(2, b, 1000); write(1, "sudah", 5); return 7; }
     long t[2]; void *r[2]; for (long i = 0; i < 2; i++) pthread_create(t + i, 0, half, (void *)i); for (int i = 0; i < 2; i++) pthread_join(t[i], r + i);
-    char d[200]; printf("%d", n); for (int i = 1; i < n; i++) printf("[%s]", a[i]); printf(" %s %s %ld\n", getcwd(d, 200), getenv("NAME"), (long)r[0] - (long)r[1]);
+    char d[200]; printf("%d", n); for (int i = 1; i < n; i++) printf("[%s]", a[i]); printf(" %s %s %ld\n", getcwd(d, 200), getenv("TINYDROID_NAME"), (long)r[0] - (long)r[1]);
     return 42;
 }
 __attribute__((naked)) void _start(void) { __asm__("mov x0, sp\n b begin"); }

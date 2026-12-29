@@ -20,8 +20,9 @@ pub fn mend(sys: &str) -> Option<(String, Result<(), String>)> {
     if was == now { return None; }
     let put = || -> Result<(), String> {
         let z = Zip::parse(OWN, "own.zip").ok_or("own.zip")?;
-        // no stamp until all of it is there. The first name is that of older versions: who goes back to one of them needs its files again
-        for n in "tinydroid.version tinydroid.version".split(' ') { let _ = std::fs::remove_file(format!("{sys}/system/etc/{n}")); }
+        // no stamp until all of it is there. The first name is that of older versions (a legacy file name, not to be
+        // translated): who goes back to one of them needs its files again
+        for n in ["tinydroid.versi", "tinydroid.version"] { let _ = std::fs::remove_file(format!("{sys}/system/etc/{n}")); }
         for f in FILES.iter().chain(CHECK) {
             let b = z.read(f).ok_or(*f)?;
             let p = format!("{sys}/{f}");
@@ -41,7 +42,10 @@ pub fn mend(sys: &str) -> Option<(String, Result<(), String>)> {
 #[cfg(windows)]
 fn check() {
     let Some(p) = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("Check.cmd"))) else { return };
-    let _ = std::fs::rename(p.with_file_name("Check").with_extension("cmd"), &p);
+    // older versions called it Periksa.cmd (a legacy file name, not to be translated): migrate it, and do not
+    // leave the stale script behind when the new one is already there
+    let old = p.with_file_name("Periksa.cmd");
+    if p.exists() { let _ = std::fs::remove_file(&old); } else { let _ = std::fs::rename(&old, &p); }
     let now = include_str!("../win/Check.cmd").replace('\n', "\r\n");
-    if std::fs::read_to_string(&p).is_ok_and(|was| was != now) { let _ = std::fs::write(&p, now); }
+    if std::fs::read_to_string(&p).map_or(true, |was| was != now) { let _ = std::fs::write(&p, now); }
 }

@@ -30,7 +30,13 @@ final class Boards {
     /** The screen, and these */
     static int[] ids() { int[] r = new int[1]; for (Board b : all) { r = java.util.Arrays.copyOf(r, r.length + 1); r[r.length - 1] = b.id; } return r; }
 
+    private static void sane(int w, int h, int dpi) {
+        if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || (long) w * h > 33_000_000L || dpi <= 0 || dpi > 1000)
+            throw new IllegalArgumentException("Invalid virtual display size or density: " + w + "x" + h + " @ " + dpi);
+    }
     static synchronized int make(VirtualDisplayConfig c, IVirtualDisplayCallback cb) {
+        sane(c.getWidth(), c.getHeight(), c.getDensityDpi());
+        if (all.size() >= 16) throw new IllegalStateException("Too many virtual displays");
         int f = c.getFlags();
         // one that everybody may see shows the screen as long as it has nothing of its own, unless it says that it does not want that
         boolean shows = (f & (DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR)) != 0 && (f & DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) == 0;
@@ -40,12 +46,13 @@ final class Boards {
         into(b.sc, c.getSurface());
         all.add(b);
         Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_ADDED);
-        try { cb.onResumed(); } catch (RemoteException e) { }
+        try { if (b.on) cb.onResumed(); else cb.onPaused(); } catch (RemoteException e) { }
         return b.id;
     }
     static synchronized void resize(IVirtualDisplayCallback cb, int w, int h, int dpi) {
+        sane(w, h, dpi);
         Board b = of(cb);
-        if (b == null || b.w == w && b.h == h && b.dpi == dpi) return;
+        if (b == null || b.sc == null || b.w == w && b.h == h && b.dpi == dpi) return;
         b.w = w; b.h = h; b.dpi = dpi;
         try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) { t.setBufferSize(b.sc, w, h).apply(); }
         Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED);
@@ -53,18 +60,19 @@ final class Boards {
     }
     static synchronized void surface(IVirtualDisplayCallback cb, Surface s) {
         Board b = of(cb);
-        if (b == null) return;
+        if (b == null || b.sc == null) return;
         into(b.sc, s);
         if (b.on == (s != null)) return;
         b.on = s != null;
         Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED);
+        try { if (b.on) cb.onResumed(); else cb.onPaused(); } catch (RemoteException e) { }
     }
     /** A window that is still there lies nowhere from now on, until the app takes it away. */
     static synchronized void release(IVirtualDisplayCallback cb) {
         Board b = of(cb);
         if (b == null) return;
         all.remove(b);
-        for (Wm.Win v : wins) if (v.on == b) Wm.bare(v);
+        for (Wm.Win v : new java.util.ArrayList<>(wins)) if (v.on == b) { Wm.bare(v); wins.remove(v); v.on = null; }
         b.sc.release();
         b.sc = null;
         Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_REMOVED);

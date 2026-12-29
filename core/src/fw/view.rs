@@ -22,7 +22,7 @@ use std::rc::{Rc, Weak};
 #[derive(Default)]
 pub enum Content { #[default] None, Root(Rc<RefCell<Node>>), Buf(Rc<Bmp>), Color([f32; 3]) }
 #[derive(Default)]
-pub struct Surf { pub name: String, pub id: u64, pub x: f32, pub y: f32, pub w: i32, pub h: i32, pub z: i32, pub alpha: f32, pub sx: f32, pub sy: f32, pub flags: u32, pub parent: Option<Weak<RefCell<Surf>>>, pub rel: Option<(Weak<RefCell<Surf>>, i32)>, pub crop: Option<IRect>, pub c: Content, pub dead: bool, pub dirty: bool, locked: Option<Rc<Bmp>>, /* when it was locked, or its last picture came */ at: u64, /* canvases that are out: each of them gives the Surface's own handle back once more */ held: Vec<i64>, pub frames: u64, pub st: u32, /* the time that belongs to the picture */ pub stamp: i64, /* an ImageReader empties it */ pub line: Option<Box<super::hard::Line>> }
+pub struct Surf { pub name: String, pub id: u64, pub x: f32, pub y: f32, pub w: i32, pub h: i32, pub z: i32, pub alpha: f32, pub sx: f32, pub sy: f32, pub flags: u32, pub parent: Option<Weak<RefCell<Surf>>>, pub rel: Option<(Weak<RefCell<Surf>>, i32)>, pub crop: Option<IRect>, pub c: Content, pub dead: bool, pub dirty: bool, pub gen: u64, locked: Option<Rc<Bmp>>, /* when it was locked, or its last picture came */ at: u64, /* canvases that are out: each of them gives the Surface's own handle back once more */ held: Vec<i64>, pub frames: u64, pub st: u32, /* the time that belongs to the picture */ pub stamp: i64, /* an ImageReader empties it */ pub line: Option<Box<super::hard::Line>> }
 impl Surf {
     pub fn opaque(&self) -> bool { self.flags & OPAQUE != 0 }
     /// One that is not on the screen by itself
@@ -142,25 +142,40 @@ fn flatten(vm: &Vm, board: Option<&SurfRc>, full: &IRect) -> Vec<Vis> {
         for (z, k) in &kids { if *z >= 0 { walk(k, live, full, out, depth + 1); } }
     }
     if let Some(b) = board { walk(b, &live, full, &mut out, 0); return out; }
-    let aside = |s: &SurfRc| vm.ext.fw.boards.iter().any(|b| b.s.as_ptr() == Rc::as_ptr(s));
+    // a board without a target shows on the main display again; it must not hide its source
+    let aside = |s: &SurfRc| vm.ext.fw.boards.iter().any(|b| b.to.as_ref().is_some_and(|t| t.strong_count() > 0) && b.s.as_ptr() == Rc::as_ptr(s));
     let mut roots: Vec<(i32, SurfRc)> = live.iter().filter(|s| stack(s).is_none() && !aside(s)).map(|s| (s.borrow().z, s.clone())).collect();
     roots.sort_by_key(|r| r.0);
     for (_, r) in &roots { walk(r, &live, full, &mut out, 0); }
     out
 }
 /// A display that an app has made for itself (tinydroid/Boards.java), the surface that gets its pictures, and what was on the last one
-pub struct Board { s: Weak<RefCell<Surf>>, to: Option<SurfRc>, was: Vec<(u64, u64, IRect, u32)> }
+pub struct Board { s: Weak<RefCell<Surf>>, to: Option<Weak<RefCell<Surf>>>, tg: u64, was: Option<Vec<(u64, u64, IRect, IRect, (u32, u32, u32, u32, u32), u64)>> }
 /// Something is new on a display of an app: all that lies there goes into its surface as one picture, and one can see through where nothing is.
 fn boards(vm: &mut Vm) {
     let mut all = std::mem::take(&mut vm.ext.fw.boards);
     all.retain(|b| b.s.strong_count() > 0);
     for b in &mut all {
-        let (Some(s), Some(to)) = (b.s.upgrade(), b.to.clone()) else { continue };
+        let (Some(s), Some(to)) = (b.s.upgrade(), b.to.as_ref().and_then(|t| t.upgrade())) else { continue };
         let full = { let s = s.borrow(); IRect::new(0, 0, s.w, s.h) };
-        let vis = flatten(vm, Some(&s), &full);
-        let now: Vec<_> = vis.iter().map(|v| { let mut s = v.s.borrow_mut(); s.dirty = false; (s.id, s.frames, v.r, v.a.to_bits()) }).collect();
-        if full.empty() || to.borrow().dead || now == b.was && !vm.ext.fw.anims.moving() { continue; }
-        b.was = now;
+        // secure windows are black in a board picture, as in a screen capture: FLAG_SECURE means nobody takes a picture of it
+        let mut vis: Vec<Vis> = flatten(vm, Some(&s), &full).iter().map(|v| v.black()).collect();
+        // the picture is in the source's own coordinates, wherever the source itself lies
+        {
+            let (mut bx, mut by, mut bsx, mut bsy) = (0f32, 0f32, 1f32, 1f32);
+            let mut chain = vec![s.clone()];
+            loop { let p = chain.last().unwrap().borrow().parent.as_ref().and_then(|p| p.upgrade()); match p { Some(p) if chain.len() <= 16 => chain.push(p), _ => break } }
+            for c in chain.iter().rev() { let c = c.borrow(); bx += c.x * bsx; by += c.y * bsy; bsx *= c.sx; bsy *= c.sy; }
+            if bsx != 0. && bsy != 0. { for v in &mut vis {
+                v.x = (v.x - bx) / bsx; v.y = (v.y - by) / bsy; v.sx /= bsx; v.sy /= bsy;
+                let norm = |r: IRect| IRect::of(&Rect::new((r.l as f32 - bx) / bsx, (r.t as f32 - by) / bsy, (r.r as f32 - bx) / bsx, (r.b as f32 - by) / bsy));
+                v.r = norm(v.r); v.clip = norm(v.clip).sect(&full);
+            } }
+        }
+        // dirty is left for the main display: a source seen there too must still repaint there
+        let now: Vec<_> = vis.iter().map(|v| { let s = v.s.borrow(); (s.id, s.frames, v.r, v.clip, (v.x.to_bits(), v.y.to_bits(), v.sx.to_bits(), v.sy.to_bits(), v.a.to_bits()), s.gen) }).collect();
+        if full.empty() || to.borrow().dead || b.was.as_ref() == Some(&now) && b.tg == to.borrow().gen && !vm.ext.fw.anims.moving() { continue; }
+        b.was = Some(now);
         let p = Bmp::new(full.r, full.b, Fmt::Rgba);
         for (i, v) in vis.iter().enumerate() {
             let clip = if matches!(v.s.borrow().c, Content::Root(_)) { v.clip } else { v.r };
@@ -170,7 +185,7 @@ fn boards(vm: &mut Vm) {
             v.draw(&mut r);
             if let Content::Buf(b) = &v.s.borrow().c { if let Some(f) = &b.gl { f.rest(); } }
         }
-        queue(vm, &to, Rc::new(p));
+        queue(vm, &to, Rc::new(p)); b.tg = to.borrow().gen;
     }
     vm.ext.fw.boards = all;
 }
@@ -674,7 +689,7 @@ pub fn queue_at(vm: &mut Vm, s: &SurfRc, b: Rc<Bmp>, stamp: i64) {
     let now = vm.host.now();
     let reader = { let mut m = s.borrow_mut(); m.stamp = stamp; m.frames += 1; m.line.as_mut().map(|l| { l.add(b.clone(), stamp); l.weak }) };
     if let Some(w) = reader { return tell(vm, w, "Landroid/media/ImageReader;", "postEventFromNative(Ljava/lang/Object;)V", "mListenerHandler"); }
-    let st = { let mut m = s.borrow_mut(); m.c = Content::Buf(b); m.dirty = true; m.at = now; if m.st != 0 { vm.ext.fw.pictures += 1; } if m.w == 0 { if let Content::Buf(b) = &m.c { let (w, h) = (b.w, b.h); m.w = w; m.h = h; } } m.st };
+    let st = { let mut m = s.borrow_mut(); m.c = Content::Buf(b); m.dirty = true; m.gen += 1; m.at = now; if m.st != 0 { vm.ext.fw.pictures += 1; } if m.w == 0 { if let Content::Buf(b) = &m.c { let (w, h) = (b.w, b.h); m.w = w; m.h = h; } } m.st };
     if st != 0 { tell(vm, st, "Landroid/graphics/SurfaceTexture;", "postEventFromNative(Ljava/lang/ref/WeakReference;)V", "mOnFrameAvailableHandler"); } else { rt_schedule(vm); }
 }
 /// There is something new for the object behind this weak reference. The thread of its handler hears of it, without a detour
@@ -800,7 +815,7 @@ pub fn register(n: &mut Nats) {
     n.n("nativeSetSize", |vm, a| { { let mut s = sf(a.j(2)).borrow_mut(); s.w = a.i(4); s.h = a.i(5); } super::gl::resized(vm); Ok(0) });
     n.n("nativeSetAlpha", |_, a| { sf(a.j(2)).borrow_mut().alpha = a.f(4); Ok(0) });
     n.n("nativeSetMatrix", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); s.sx = a.f(4); s.sy = a.f(7); Ok(0) });
-    n.n("nativeSetColor", |vm, a| { let c = [0, 1, 2].map(|i| f32::from_bits(vm.heap.r32(a.r(4), 8 + i * 4))); let mut s = sf(a.j(2)).borrow_mut(); s.c = Content::Color(c); s.dirty = true; Ok(0) });
+    n.n("nativeSetColor", |vm, a| { let c = [0, 1, 2].map(|i| f32::from_bits(vm.heap.r32(a.r(4), 8 + i * 4))); let mut s = sf(a.j(2)).borrow_mut(); s.c = Content::Color(c); s.dirty = true; s.gen += 1; Ok(0) });
     n.n("nativeSetFlags", |_, a| { let (f, m) = (a.u(4), a.u(5)); let map = |v: u32| (if v & 1 != 0 { HIDDEN } else { 0 }) | (v & (OPAQUE | SECRET)); let mut s = sf(a.j(2)).borrow_mut(); s.flags = s.flags & !map(m) | map(f) & map(m); Ok(0) });
     n.n("nativeSetWindowCrop", |_, a| { let r = IRect::new(a.i(4), a.i(5), a.i(6), a.i(7)); sf(a.j(2)).borrow_mut().crop = if r.empty() { None } else { Some(r) }; Ok(0) });
     n.n("nativeReparent", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); if a.j(4) == 0 { s.dead = true; s.parent = None; } else { s.dead = false; s.parent = Some(Rc::downgrade(sf(a.j(4)))); } Ok(0) });
@@ -810,10 +825,30 @@ pub fn register(n: &mut Nats) {
 
     n.class("Ltinydroid/Boards;");
     n.n("into", |vm, a| {
-        let s = sf(native_of(vm, a.r(0), "mNativeObject")).clone();
+        let h = native_of(vm, a.r(0), "mNativeObject");
+        if h == 0 { return err("Ljava/lang/IllegalArgumentException;", "released surface"); }
+        let s = sf(h).clone();
         let to = match native_of(vm, a.r(1), "mNativeObject") { 0 => None, h => Some(sf(h).clone()) };
+        // a display into itself would render forever, each picture scheduling the next
+        if to.as_ref().is_some_and(|t| Rc::ptr_eq(t, &s)) { return err("Ljava/lang/IllegalArgumentException;", "a display cannot show in itself"); }
+        // one target, one display: two displays writing the same surface would each redraw over the other forever
+        if let Some(t) = &to {
+            if vm.ext.fw.boards.iter().any(|b| b.s.strong_count() > 0 && b.s.as_ptr() != Rc::as_ptr(&s) && b.to.as_ref().is_some_and(|x| x.as_ptr() == Rc::as_ptr(t))) {
+                return err("Ljava/lang/IllegalArgumentException;", "another display already shows in that surface");
+            }
+        }
+        // nor in a circle of displays, each rendering the next forever
+        if let Some(t) = &to {
+            let mut cur = t.clone();
+            for _ in 0..=vm.ext.fw.boards.len() {
+                let Some(next) = vm.ext.fw.boards.iter().find(|b| b.s.as_ptr() == Rc::as_ptr(&cur)).and_then(|b| b.to.as_ref().and_then(|x| x.upgrade())) else { break };
+                if Rc::ptr_eq(&next, &s) { return err("Ljava/lang/IllegalArgumentException;", "a display cannot show in itself"); }
+                cur = next;
+            }
+        }
+        let to = to.as_ref().map(Rc::downgrade);
         let all = &mut vm.ext.fw.boards;
-        match all.iter_mut().find(|b| b.s.as_ptr() == Rc::as_ptr(&s)) { Some(b) => (b.to, b.was) = (to, vec![]), None => all.push(Board { s: Rc::downgrade(&s), to, was: vec![] }) }
+        match all.iter_mut().find(|b| b.s.as_ptr() == Rc::as_ptr(&s)) { Some(b) => (b.to, b.was) = (to, None), None => all.push(Board { s: Rc::downgrade(&s), to, tg: 0, was: None }) }
         rt_schedule(vm);
         Ok(0)
     });

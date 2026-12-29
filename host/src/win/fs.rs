@@ -538,6 +538,18 @@ impl Fs for HostFs {
         }
         match self.fds[h as usize].as_ref().and_then(|f| f.id).and_then(|k| self.held.get_mut(&k)) { Some(x) => x.kept.cut(x.h, len, doit), None => doit() }
     }
+    fn reserve(&mut self, h: u32, at: u64, len: u64, keep: bool) -> Result<(), i32> {
+        let f = self.fd(h)?;
+        let end = at + len;
+        // FileAllocationInfo (5): the room is really there, the size is the caller's to change.
+        // Never below what is already there: a smaller allocation would cut the file short.
+        let mut std = [0u8; 24];
+        let existing = if unsafe { GetFileInformationByHandleEx(f, 1, std.as_mut_ptr(), 24) } != 0 { u64::from_le_bytes(std[..8].try_into().unwrap()) } else { 0 };
+        let alloc = end.max(size(f)).max(existing);
+        if unsafe { SetFileInformationByHandle(f, 5, &alloc as *const _ as *const _, 8) } == 0 { return Err(errno(unsafe { GetLastError() })); }
+        if !keep && end > size(f) { cut(f, end).map_err(errno)?; }
+        Ok(())
+    }
     fn list(&mut self, path: &str) -> Result<Vec<String>, i32> {
         self.letters(path, true);
         let p = self.real(path).0;

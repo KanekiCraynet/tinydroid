@@ -926,6 +926,15 @@ Aplikasi ingin membuka halaman ini di browser:
 Open in browser
 Buka di browser
 
+Sign-in opens in your browser
+Masuk dibuka di browser kamu
+
+For your security, sign-in pages do not load inside apps. Continue in the browser window that opened, then return here.
+Demi keamananmu, halaman masuk tidak dimuat di dalam aplikasi. Lanjutkan di jendela browser yang terbuka, lalu kembali ke sini.
+
+Open sign-in page
+Buka halaman masuk
+
 Dismiss
 Tutup
 

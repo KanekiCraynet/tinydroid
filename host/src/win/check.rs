@@ -759,7 +759,7 @@ fn files(dir: &str) {
             match i {
                 0 => { said.push(format!("delete: {}", answer(fs::erase(&w)))); if fs::exists(&w) { f.remove(n, None)?; } ok &= f.stat(n, true).is_err(); }
                 1 => { said.push(format!("cut: {}", answer(fs::cut(f.fd(h)?, 100)))); f.truncate(h, 100)?; ok &= f.fstat(h)?.size == 100; }
-                _ => { let k = put(&mut f, "/data/replace", "replace")?; f.close(k); let x = f.host("/data/replace"); let r = fs::shift(&x, &w); said.push(format!("replace: {}", answer(r))); if r.is_err() { f.rename("/data/replace", n)?; } ok &= f.stat(n, true)?.size == 5; }
+                _ => { let k = put(&mut f, "/data/replace", "replace")?; f.close(k); let x = f.host("/data/replace"); let r = fs::shift(&x, &w); said.push(format!("replace: {}", answer(r))); if r.is_err() { f.rename("/data/replace", n)?; } ok &= f.stat(n, true)?.size == "replace".len() as u64; }
             }
             if i != 1 { ok &= v(599_999) == 7 && v(300_000) == 7; }
             f.unmap(p, big.len());
@@ -1162,8 +1162,9 @@ fn others(_: &str) {
 }
 /// What signing in needs: something that only this user can open, and a name for addresses that the browser hands to us. Both are gone afterwards.
 fn keys(_: &str) {
-    let s = super::seal(b"secret");
-    yes(s.as_ref().is_some_and(|s| !s.windows(7).any(|w| w == b"secret") && super::unseal(s).as_deref() == Some(b"secret")), "keys of accounts can be sealed for this user of Windows".into());
+    const K: &[u8] = b"secret";
+    let s = super::seal(K);
+    yes(s.as_ref().is_some_and(|s| !s.windows(K.len()).any(|w| w == K) && super::unseal(s).as_deref() == Some(K)), "keys of accounts can be sealed for this user of Windows".into());
     let n = ["tinydroid.test.address".to_string()];
     let got = super::link::claim(&n, &["tinydroid.exe".into()]);
     let there = super::link::ours(&n[0]);

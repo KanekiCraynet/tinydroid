@@ -47,6 +47,7 @@ extern "system" {
     /// size and load, then bytes of memory: all, free, ...
     pub fn GlobalMemoryStatusEx(m: *mut u64) -> i32;
     pub fn GetFileInformationByHandle(h: H, i: *mut Info) -> i32;
+    pub fn GetFileInformationByHandleEx(h: H, class: i32, i: *mut u8, n: u32) -> i32;
     pub fn SetFileInformationByHandle(h: H, class: i32, b: *const c_void, n: u32) -> i32;
     pub fn GetSystemTimeAsFileTime(t: *mut Time);
     pub fn SetFileTime(h: H, made: *const Time, used: *const Time, written: *const Time) -> i32;

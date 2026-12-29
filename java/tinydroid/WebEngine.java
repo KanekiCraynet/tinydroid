@@ -30,8 +30,8 @@ final class WebEngine {
     static File folder() {
         if (folder != null) return folder;
         File d = new File(Pm.get().app.applicationInfo.dataDir, "app_webview");
-        // older versions had other names in it
-        String[] n = "mesin engine kue cookies send send".split(" ");
+        // older versions had other names in it (kirim is a legacy folder name, not to be translated)
+        String[] n = "mesin engine kue cookies kirim send".split(" ");
         for (int i = 0; i < n.length; i += 2) new File(d, n[i]).renameTo(new File(d, n[i + 1]));
         return folder = d;
     }

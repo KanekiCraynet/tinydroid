@@ -25,13 +25,16 @@ run() { # name, apk, what is opened, script
   TINYDROID_CLOCK=work timeout ${T:-300} $BIN $2 "${x[@]}" --sys $SYS --data $W/$1 --no-adb --log ${LOG:-5} $XARGS --script "$4" > $O/$1.log 2>&1 < /dev/null
 }
 PICK='s/.* jank [a-z0-9]*: \([0-9]*\) pictures, ms of work for each: mean \([0-9.]*\), half \([0-9.]*\), 95% \([0-9.]*\), worst \([0-9.]*\); drawing \([0-9.]*\); late \([0-9]*\);.*/\1 \2 \3 \4 \5 \6 \7/p; s/.* start: first picture after [0-9]* ms with \([0-9]*\) ms of work, quiet after [0-9]* ms with \([0-9]*\) .*/\1 \2/p; s/.* mem : rss [0-9]* KiB, pss [0-9]* KiB, private dirty \([0-9]*\) KiB.*/\1/p'
-best() { awk -v n=$1 'NF >= 10 { if (!m || $4 < m) { m = $4; l = $0 } } END { split(l, v, " "); if (l == "") print n ": failed"; else printf "%-10s %8d | %6.2f %6.2f %6.2f %6.1f %6.2f %6d | %9d %9d | %5.1f\n", n, v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[1], v[2], v[10] / 1024 }'; }
+best() { awk -v n=$1 'NF >= 10 && $3 > 0 { if (!m || $4 < m) { m = $4; l = $0 } } END { split(l, v, " "); if (l == "") print n ": failed"; else printf "%-10s %8d | %6.2f %6.2f %6.2f %6.1f %6.2f %6d | %9d %9d | %5.1f\n", n, v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[1], v[2], v[10] / 1024 }'; }
 printf '%-10s %8s | %6s %6s %6s %6s %6s %6s | %9s %9s | %5s\n' app pictures mean half 95% worst draw late first quiet MB
+rm -f $O/failed
 apps | while IFS='|' read -r n apk what; do
   [ $# -gt 0 ] && [[ " $* " != *" $n "* ]] && continue
-  [ -f $W/$n/ready ] || { run $n "$apk" "$what" "wait 3000"; touch $W/$n/ready; }
+  [ -f $W/$n/ready ] || { run $n "$apk" "$what" "wait 3000" && touch $W/$n/ready || echo "$n warmup" >> $O/failed; }
   for r in $(seq 1 ${RUNS:-1}); do
-    run $n "$apk" "$what" "start 20000; wait 500; jank on; $flings; jank off $n; mem"
+    run $n "$apk" "$what" "start 20000; wait 500; jank on; $flings; jank off $n; mem" || echo "$n run" >> $O/failed
     sed -n "$PICK" $O/$n.log | tr '\n' ' '; echo
-  done | best $n
+  done | best $n | tee $O/$n.best
+  grep -q ': failed' $O/$n.best && echo "$n" >> $O/failed
 done
+[ ! -s $O/failed ] || { echo "smooth: failed: $(cat $O/failed)"; exit 1; }

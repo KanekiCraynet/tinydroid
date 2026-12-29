@@ -279,13 +279,29 @@ public abstract class Wm extends IWindowManager.Stub {
         }
     }
     /** The place that a window lies on has another size now. */
+    /** A board window lives by the board's size and density, not the screen's. */
+    static android.content.res.Configuration boardConfig(Win w, android.content.res.Configuration c) {
+        if (w.on == null) return c;
+        c = new android.content.res.Configuration(c);
+        c.densityDpi = w.on.dpi;
+        c.screenWidthDp = c.compatScreenWidthDp = w.on.w * 160 / w.on.dpi;
+        c.screenHeightDp = c.compatScreenHeightDp = w.on.h * 160 / w.on.dpi;
+        c.smallestScreenWidthDp = c.compatSmallestScreenWidthDp = Math.min(c.screenWidthDp, c.screenHeightDp);
+        c.windowConfiguration.setBounds(new Rect(0, 0, w.on.w, w.on.h));
+        c.windowConfiguration.setAppBounds(new Rect(0, 0, w.on.w, w.on.h));
+        c.windowConfiguration.setRotation(0);
+        c.screenLayout = android.content.res.Configuration.reduceScreenLayout(android.content.res.Configuration.resetScreenLayout(c.screenLayout), Math.max(c.screenWidthDp, c.screenHeightDp), Math.min(c.screenWidthDp, c.screenHeightDp));
+        c.orientation = w.on.w > w.on.h ? android.content.res.Configuration.ORIENTATION_LANDSCAPE : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        return c;
+    }
     void moved(Win w, boolean draws, android.content.res.Configuration c) {
+        c = boardConfig(w, c);
         layout(w); place(w);
         int b = w.on != null || w.frame.top > 0 ? 0 : barHeight();
         try { w.client.resized(w.frame, new Rect(0, barHidden ? 0 : b, 0, 0), new Rect(), new Rect(0, b, 0, 0), draws, new MergedConfiguration(c, c), w.frame, true, false, w.on == null ? 0 : w.on.id, new DisplayCutout.ParcelableWrapper()); } catch (RemoteException e) { }
     }
     /** It keeps its place, but nothing to draw on. */
-    static void bare(Win w) { if (w.sc != null) try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) { t.hide(w.sc); t.remove(w.sc); t.apply(); } w.sc = null; }
+    static void bare(Win w) { if (w.splash != null) w.splash.end(); if (w.sc != null) try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) { t.hide(w.sc); t.remove(w.sc); t.apply(); } w.sc = null; }
     private final ArrayList<IRotationWatcher> watchers = new ArrayList<>();
     public int watchRotation(IRotationWatcher w, int d) { watchers.add(w); return getDefaultDisplayRotation(); }
     public void removeRotationWatcher(IRotationWatcher w) { for (int i = watchers.size() - 1; i >= 0; i--) if (watchers.get(i).asBinder() == w.asBinder()) watchers.remove(i); }
@@ -577,10 +593,10 @@ public abstract class Wm extends IWindowManager.Stub {
     public float getAnimationScale(int w) { return 1f; }
     public float[] getAnimationScales() { return new float[] { 1f, 1f, 1f }; }
     public float getCurrentAnimatorScale() { return 1f; }
-    public void getInitialDisplaySize(int d, Point p) { int[] s = Sys.display(); p.set(s[0], s[1]); }
+    public void getInitialDisplaySize(int d, Point p) { Boards.Board b = Boards.of(d); if (b != null) { p.set(b.w, b.h); return; } int[] s = Sys.display(); p.set(s[0], s[1]); }
     public void getBaseDisplaySize(int d, Point p) { getInitialDisplaySize(d, p); }
-    public int getInitialDisplayDensity(int d) { return Sys.display()[2]; }
-    public int getBaseDisplayDensity(int d) { return Sys.display()[2]; }
+    public int getInitialDisplayDensity(int d) { Boards.Board b = Boards.of(d); return b != null ? b.dpi : Sys.display()[2]; }
+    public int getBaseDisplayDensity(int d) { return getInitialDisplayDensity(d); }
     public boolean hasNavigationBar(int d) { return false; }
     public int getDockedStackSide() { return -1; }
     public int getPreferredOptionsPanelGravity(int d) { return Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM; }
@@ -665,14 +681,14 @@ public abstract class Wm extends IWindowManager.Stub {
             size.set(w.frame.width(), w.frame.height());
             st.set(wm.insets(w), true);
             // one that lies below hears about the way the device is held when it is in front again
-            android.content.res.Configuration g = Atm.get().config(owner(w));
+            android.content.res.Configuration g = boardConfig(w, Atm.get().config(owner(w)));
             mc.setConfiguration(g, g);
             wm.refocus();
             if (ctl != null && w == wm.holder) ctl[0] = wm.bar;
             if (w == wm.focus) wm.appearance(w);
             return res;
         }
-        public void finishDrawing(IWindow c, SurfaceControl.Transaction t) { Win w = wm.of(c); if (w == null || w.on != null) return; if (Atm.get().front(owner(w))) Sys.host("seen"); Atm.get().drawn(owner(w)); if (!w.drawn) { w.drawn = true; if (w.splash != null) w.splash.end(); Sys.host("drawn " + w.a.getTitle()); } }
+        public void finishDrawing(IWindow c, SurfaceControl.Transaction t) { Win w = wm.of(c); if (w == null) return; if (w.on != null) { boolean waiting = false; for (Win x : wm.wins) if (x.on == null && x.shown() && owner(x) == owner(w) && !x.drawn) waiting = true; if (!waiting) Atm.get().drawn(owner(w)); if (!w.drawn) { w.drawn = true; if (w.splash != null) w.splash.end(); } return; } if (Atm.get().front(owner(w))) Sys.host("seen"); Atm.get().drawn(owner(w)); if (!w.drawn) { w.drawn = true; if (w.splash != null) w.splash.end(); Sys.host("drawn " + w.a.getTitle()); } }
         public void insetsModified(IWindow c, InsetsState s) { Win w = wm.of(c); if (w == null) return; w.wants = new InsetsState(s, true); if (w == wm.holder) wm.hideBar(!s.getSourceOrDefaultVisibility(InsetsState.ITYPE_STATUS_BAR)); }
         public void getDisplayFrame(IWindow c, Rect r) { r.set(wm.screen(wm.of(c))); }
         public boolean getInTouchMode() { return wm.fingers; }

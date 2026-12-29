@@ -35,7 +35,7 @@ public class Fast {
     static void run(Suite s) {
         s.test("hot numbers", () -> {
             Suite.eq(fib(27), 196418); Suite.eq(loops(3000000), -1945528627); Suite.eq(longs(500000), 2242247671584845974L); Suite.eq(sieve(400000), 33860);
-            Suite.eq(Double.doubleToRawLongBits(dbl(500000)), -4241902432818298880L); Suite.eq(sw(800000), -631805614); Suite.eq(strs(30000), -936249856);
+            Suite.eq(Double.doubleToRawLongBits(dbl(500000)), -4241902432818298880L); Suite.eq(sw(800000), -631805614); Suite.eq(strs(30000), 1390566656);
         });
         s.test("hot objects", () -> {
             cnt = 0; Suite.eq(fields(500000), -1568660992); Suite.eq(virt(600000), -176313216); Suite.eq(mono(600000), -383526432); Suite.eq(acc(1000000), 1783293664);

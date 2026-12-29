@@ -607,13 +607,15 @@ impl Matcher {
         self.caps.iter_mut().for_each(|c| *c = -1);
         let re = self.re.clone();
         let mut reps = vec![(0u32, -1i32); re.reps];
-        match self.exec(&re, 0, at, full, None, &mut reps) { Some(e) => { self.caps[0] = at as i32; self.caps[1] = e as i32; self.matched = true; self.last_end = e; true } None => { self.matched = false; false } }
+        let need = self.need_end;
+        match self.exec(&re, 0, at, full, None, &mut reps) { Some(e) => { self.caps[0] = at as i32; self.caps[1] = e as i32; self.matched = true; self.last_end = e; true } None => { self.need_end = need; self.matched = false; false } }
     }
     pub fn find_from(&mut self, from: usize) -> bool {
         let re = self.re.clone();
         let mut i = from;
         self.fresh();
         self.matched = false;
+        self.hit_end = false; self.need_end = false; // what the last search said is not what this one says
         while i.saturating_add(re.least) <= self.end && self.left > 0 {
             if re.only { return i == self.start && self.try_at(i, false); }
             if let Some(f) = &re.first {
@@ -705,7 +707,7 @@ impl Matcher {
                 I::Open(g) => { st.push(Bt::Open(*g, self.open[*g])); self.open[*g] = i as i32; pc += 1; }
                 I::Close(g) => { for (k, v) in [(g * 2, self.open[*g]), (g * 2 + 1, i as i32)] { st.push(Bt::Save(k, self.caps[k])); self.caps[k] = v; } pc += 1; }
                 I::Bol(m, unix) => {
-                    let new = || { let p = self.text[i - 1] as u32; if *unix { p == 10 } else { i < a1 && nl(p) } };
+                    let new = || { let p = self.text[i - 1] as u32; if *unix { p == 10 } else { nl(p) } }; // also at the very end, behind the last line break
                     if i == a0 || *m && i > 0 && new() { pc += 1 } else { fail!() }
                 }
                 I::Eol(m, unix) => {
@@ -836,15 +838,19 @@ mod t {
         let mut x = on("a|(?=b)", "ab");
         assert_eq!([x.find_next(), x.find_next(), x.find_next(), x.find_next()], [true, true, false, false]);
         assert!(x.run(false) && x.find_next());
+        // an anchored pattern that fails nowhere near the end has not hit it, and a failed alternative leaves no need behind
+        let mut x = on("^a", "b"); assert!(!x.find_next() && !x.hit_end && !x.need_end);
+        let mut x = on("a$|b", "b"); assert!(x.find_next() && !x.need_end);
+        let mut x = on("a$", "a"); assert!(x.find_next() && x.hit_end && x.need_end); assert!(!x.find_next() && x.hit_end);
     }
     #[test]
     fn lines() {
-        assert_eq!((spots("(?m)^", "a\r\nb\n"), spots("(?m)$", "a\r\nb\n"), spots("$", "a\r\n"), spots("\\Z", "a\r\n")), (vec![0, 3], vec![1, 4, 5], vec![1, 3], vec![1, 3]));
+        assert_eq!((spots("(?m)^", "a\r\nb\n"), spots("(?m)$", "a\r\nb\n"), spots("$", "a\r\n"), spots("\\Z", "a\r\n")), (vec![0, 3, 5], vec![1, 4, 5], vec![1, 3], vec![1, 3]));
         assert_eq!((spots("(?md)^", "a\r\nb\n"), spots("(?md)$", "a\r\nb\n"), spots("(?d)$", "a\r\n")), (vec![0, 3, 5], vec![2, 4, 5], vec![2, 3]));
         assert_eq!((every(".", "\x0c\x0b\r\u{85}\u{2028}a"), every("(?s).", "\r\na\n\r"), every("(?s)a.b", "a\r\nb"), every("\\R", "\r\n\x0c"), every("\\R\\n", "\r\n")), ("a".into(), "\r\n|a|\n|\r".into(), "a\r\nb".into(), "\r\n|\x0c".into(), String::new()));
         assert_eq!((m("(?s).*\\n", "\r\n"), m("(?s).{2}", "\r\na")), (Some(vec![1, 2]), Some(vec![0, 3])));
         // between \r and \n a line begins as well, but nothing is looked for there that begins with ^; \Z knows all ends of lines
-        assert_eq!((spots("(?m)(?:x|^)", "a\r\nb"), spots("(?m)(^)", "a\r\nb\r\n"), spots("(?m)(?=a)^b?", "x\r\nab"), spots("(?d)\\Z", "a\u{2028}")), (vec![0, 2, 3], vec![0, 3], vec![3], vec![1, 2]));
+        assert_eq!((spots("(?m)(?:x|^)", "a\r\nb"), spots("(?m)(^)", "a\r\nb\r\n"), spots("(?m)(?=a)^b?", "x\r\nab"), spots("(?d)\\Z", "a\u{2028}")), (vec![0, 2, 3], vec![0, 3, 6], vec![3], vec![1, 2]));
     }
     #[test]
     fn sets() {

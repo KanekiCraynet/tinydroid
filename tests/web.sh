@@ -7,7 +7,7 @@ B=${TINYDROID_BROWSER:-$(command -v google-chrome-stable google-chrome chromium 
 [ -f target/web.apk ] && [ -z "$(find tests/web tests/apk.sh -newer target/web.apk -type f)" ] || bash tests/apk.sh tests/web target/web.apk > /dev/null || exit 1
 D=$(mktemp -d); mkdir $D/home; R=; [ "$(id -u)" = 0 ] && { chmod 755 $D; chown nobody $D/home; R="runuser -u nobody --"; }
 python3 tests/web.py > $D/port & S=$!
-while [ ! -s $D/port ]; do sleep 0.05; done
+while [ ! -s $D/port ]; do kill -0 $S 2> /dev/null || { echo 'the test server did not start'; exit 1; }; sleep 0.05; done
 $R env HOME=$D/home TINYDROID_BROWSER="$B" timeout ${T:-100} "$PWD/target/${P:-debug}/tinydroid" "$PWD/target/web.apk" --sys ${SYS:-image} --data $D/home/root --net --prop debug.port=$(cat $D/port) --log 4 "$@" --script "${SCRIPT:-suite 90000; mem}" > $D/log 2>&1
 kill $S
 awk '/Test: .*FAILED|panick|Crash/ { n = 5; print substr($0, 1, 240); next } n > 0 { n--; print substr($0, 1, 160) }' $D/log
