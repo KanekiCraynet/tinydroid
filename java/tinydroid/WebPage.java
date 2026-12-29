@@ -1,7 +1,9 @@
 // Modifications in this fork: Copyright (C) 2026 Dzakri Phalosa Nugroho, AGPL-3.0-only (see LICENSING.md). Upstream portions remain Apache-2.0, Copyright The Tinydroid Authors.
 package tinydroid;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.graphics.*;
 import android.net.Uri;
@@ -57,7 +59,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         see(x);
     }
     private void see(boolean x) {
-        if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
+        if (x && url != null && setup(url)) cancel(url);
+        else if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
         if (x && n == 0 && (want != null || url != null) && !broken) begin();
         if (x == seen) return;
         seen = x;
@@ -249,7 +252,9 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         // OAuth / sign-in must not run in an embedded WebView (Google secure-browser
         // policy, RFC 8252 external user-agent): hand it to the real browser instead.
         // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries
+        if (w.data == null && w.post == null && setup(w.url)) { cancel(w.url); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { handed = null; outside(w.url); return; }
+        if (!setup(w.url)) cancelled = false; // a later attempt in a reused WebView may cancel again
         if (!oauth(w.url)) handed = null; // a new page: a later sign-in to the same address is a new handoff
         want = w; url = w.url; first = w.url; broken = broken && !WebEngine.able(); title = "";
         if (ready && frame != null) go(); else if (!ready) { if (n == 0 && !WebEngine.able()) { none(); return; } look(false); v.invalidate(); }
@@ -259,6 +264,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void go() {
         Load w = want;
         if (w == null) return;
+        if (w.data == null && w.post == null && setup(w.url)) { want = null; cancel(w.url); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { want = null; outside(w.url); return; }
         want = null;
         mine = w; ours = true;
@@ -295,6 +301,33 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
             && type != null && (type.equals("code") || type.startsWith("code ") || type.equals("token") || type.equals("id_token") || type.contains("id_token"));
     }
     private String handed; private long handedAt;
+    /** Google device account setup (EmbeddedSetup) has no redirect back to the app: completing it in an external
+     *  browser creates no in-app account, and loading it embedded is blocked. It can never complete here. */
+    static boolean setup(String u) {
+        if (u == null) return false;
+        Uri a = Uri.parse(u);
+        String host = a.getHost(), path = a.getPath();
+        return "https".equals(a.getScheme()) && host != null && host.equalsIgnoreCase("accounts.google.com")
+            && path != null && (path.startsWith("/EmbeddedSetup") || path.startsWith("/embedded/"));
+    }
+    private boolean cancelled;
+    /** No placeholder and no handoff for a sign-in that cannot complete: finish the hosting activity so the
+     *  caller hears RESULT_CANCELED at once instead of waiting on a page that will never return. */
+    private void cancel(String u) {
+        if (cancelled) return;
+        cancelled = true;
+        handed = u;
+        Log.i("tinydroid", "web: embedded setup cannot complete here, cancelling caller");
+        Context c = v.getContext();
+        while (c instanceof ContextWrapper && !(c instanceof Activity)) c = ((ContextWrapper) c).getBaseContext();
+        if (c instanceof Activity) {
+            Activity a = (Activity) c;
+            WebEngine.main.post(() -> { if (!a.isFinishing() && !a.isDestroyed()) { a.setResult(Activity.RESULT_CANCELED); a.finish(); } });
+        } else {
+            Log.w("tinydroid", "web: no activity to cancel for embedded setup");
+            error(u, "net::ERR_ABORTED", true);
+        }
+    }
     /** Open an authorization page in the real browser (serve client / host), once per page. */
     private void hand(String u, boolean force) {
         long now = SystemClock.uptimeMillis();
@@ -488,6 +521,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         // somebody goes back to what was given as text
         Load g = main && !red && !m.equals("POST") ? given.get(u) : null;
         if (g != null && !oauth(u) && (ours || q.optBoolean("isSameSite"))) { serve(id, 200, "OK", g.type, null, g.data.getBytes()); return; } // oauth placeholder is served via mine above; a later navigation to it hands outside
+        if (main && !m.equals("POST") && setup(u)) { fail(id, "Aborted"); cancel(u); return; }
         if (main && !m.equals("POST") && oauth(u)) { fail(id, "Aborted"); hand(u, user(q)); return; } // only a deliberate click (Sec-Fetch-User) retries; an automatic navigation or placeholder reload stays on the placeholder
         if (u.startsWith("file:")) { file(id, u); return; }
         if (every && !(main && w == null && !ours)) { through(id, u, m, main, red, q, w); return; }
