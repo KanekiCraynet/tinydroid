@@ -59,7 +59,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         see(x);
     }
     private void see(boolean x) {
-        if (x && url != null && setup(url)) cancel(url);
+        if (x && url != null && setup(url) && setupCaller() && !given.containsKey(url)) cancel(url);
         else if (x && url != null && oauth(url) && !url.equals(handed)) hand(url, false); // becoming visible again after returning from the browser must not relaunch it
         if (x && n == 0 && (want != null || url != null) && !broken) begin();
         if (x == seen) return;
@@ -249,12 +249,12 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     // ---- loading ----
     private void load(Load w) {
         if (w.url == null) return;
+        cancelGen++; // any superseding load voids a queued cancellation
         // OAuth / sign-in must not run in an embedded WebView (Google secure-browser
         // policy, RFC 8252 external user-agent): hand it to the real browser instead.
         // a POST stays embedded: handing it to the browser as a GET would drop its body and break the sign-in it carries
         if (w.data == null && setup(w.url)) { cancel(w.url); return; }
         if (w.data == null && w.post == null && oauth(w.url)) { handed = null; outside(w.url); return; }
-        if (!setup(w.url)) cancelGen++; // a superseding load voids a queued cancellation
         if (!oauth(w.url)) handed = null; // a new page: a later sign-in to the same address is a new handoff
         want = w; url = w.url; first = w.url; broken = broken && !WebEngine.able(); title = "";
         if (ready && frame != null) go(); else if (!ready) { if (n == 0 && !WebEngine.able()) { none(); return; } look(false); v.invalidate(); }
