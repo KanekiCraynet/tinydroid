@@ -91,48 +91,46 @@ public final class Apps {
     private static final java.util.Set<String> failed = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     /** Package names of fresh files already parsed, by the same stamp: a miss must not parse them again either. */
     private static final java.util.Map<String, String> names = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
-    /** Stamps already worked out, by path: identity of the file as it was, then its stamp ("" for none). */
-    private static final java.util.Map<String, String[]> stamps = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     /**
-     * What a fresh file is, for the caches above: its path, the size of the whole
-     * bundle, and a hash of the base APK's bytes. That covers the manifest, whose
-     * bytes decide the package name, and everything else a parse can fail on.
-     * Length and modification time alone would survive a file replaced in place
-     * with another app of the same size and a preserved time, and the old name
-     * (or an old parse failure) would then answer for the new app; repaired or
-     * replaced bytes hash differently instead. Null when the file cannot be
-     * read, or is too large to read for a lookup: it is then parsed uncached,
-     * never skipped.
+     * What a fresh file is, for the caches above. Length and modification time
+     * alone would survive a file replaced in place with another app of the same
+     * size and a preserved time, and the old name (or an old parse failure)
+     * would then answer for the new app, so the stamp must change whenever the
+     * bytes do, without reading them on the lookup path. Null when no stamp can
+     * be had: the file is then parsed uncached, never skipped.
      */
     private static String stamp(String f, File base) {
-        // Opening the zip on every miss is the cost the caches exist to avoid, so
-        // a stamp is reused while the file is the same file: same inode, size and
-        // bundle size, and same change time, which no writer can preserve --
-        // replacing the contents in place moves it even when the modification
-        // time is put back. Where change time cannot be asked, nothing is reused.
-        String identity = null;
+        // The file's identity is the stamp where change time can be asked: same
+        // inode, size, bundle size and change time means same bytes, because no
+        // writer can preserve change time -- replacing or repairing contents in
+        // place moves it even when size and modification time are put back.
+        // That is a stat, not a read: a lookup miss must not stream fresh APKs,
+        // however large, just to ask whether they are already known.
         try {
             java.nio.file.Path p = base.toPath();
             java.nio.file.attribute.BasicFileAttributes a = java.nio.file.Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class);
-            identity = a.fileKey() + " " + a.size() + " " + Bundles.size(f) + " " + java.nio.file.Files.getAttribute(p, "unix:ctime");
-            String[] known = stamps.get(f);
-            if (known != null && known[0].equals(identity)) return known[1].isEmpty() ? null : known[1];
-        } catch (Exception e) { identity = null; }
-        String stamp = fingerprint(f, base);
-        if (identity != null) stamps.put(f, new String[] { identity, stamp == null ? "" : stamp });
-        return stamp;
+            return f + " " + a.fileKey() + " " + a.size() + " " + Bundles.size(f) + " " + java.nio.file.Files.getAttribute(p, "unix:ctime");
+        } catch (Exception e) { return fingerprint(f, base); }
     }
+    /** Where change time cannot be asked: central directory plus the manifest bytes, bounded. */
     private static String fingerprint(String f, File base) {
-        // The bytes themselves, not what the zip directory declares about them:
-        // corrupted bytes restored in place to match their declared CRC are a
-        // different app from the one that failed, and only the contents say so.
-        // Read once per file identity (stamp() reuses it while the file is
-        // unchanged); an APK too large to read for a lookup is parsed uncached.
-        if (base.length() > 268435456) return null;
-        try (InputStream in = new FileInputStream(base)) {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(base)) {
+            java.util.zip.ZipEntry manifest = z.getEntry("AndroidManifest.xml");
+            if (manifest == null) return null;
             java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256");
-            byte[] b = new byte[65536]; int n;
-            while ((n = in.read(b)) > 0) d.update(b, 0, n);
+            int entries = 0, names = 0;
+            for (java.util.Enumeration<? extends java.util.zip.ZipEntry> i = z.entries(); i.hasMoreElements();) {
+                java.util.zip.ZipEntry e = i.nextElement();
+                byte[] name = e.getName().getBytes("UTF-8");
+                if (++entries > 65536 || (names += name.length) > 4194304) return null;
+                d.update(name);
+                for (long v : new long[] { e.getCrc(), e.getSize(), e.getCompressedSize() })
+                    for (int shift = 56; shift >= 0; shift -= 8) d.update((byte) (v >>> shift));
+            }
+            if (manifest.getSize() <= 16777216) try (InputStream in = z.getInputStream(manifest)) {
+                byte[] b = new byte[65536]; int n;
+                while ((n = in.read(b)) > 0) d.update(b, 0, n);
+            }
             StringBuilder s = new StringBuilder(f).append(' ').append(Bundles.size(f)).append(' ');
             for (byte x : d.digest()) s.append(String.format("%02x", x));
             return s.toString();
