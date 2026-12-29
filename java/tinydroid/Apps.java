@@ -346,14 +346,18 @@ public final class Apps {
             // `to`, and rm(to) would delete it; when `to` was already
             // there and is not the old app's place, it is not ours either.
             boolean ours = backed && (!toThere || old != null && old.file.equals(to.getPath()));
-            if (!moved) {
-                for (File x : inPlace) Store.move(x, new File(stage, x.getName()));
-                if (ours) rm(to);
-                unstage(apk, stage, parts);
-            } else {
-                if (ours) rm(to);
-                rm(stage);
-            }
+            // The new app goes back where it came from, moved or not:
+            // staging took the only copy, so deleting it at `to` when
+            // add() refuses it would destroy it instead of leaving it
+            // for a retry. Only once it is back may `to` be cleared
+            // for the old app below; what cannot go back stays at
+            // `to`, logged, never silently deleted.
+            boolean returned = true;
+            if (moved && !parts) returned = Store.move(to, stage);
+            else for (File x : inPlace) returned &= Store.move(x, new File(stage, x.getName()));
+            if (ours && returned) rm(to);
+            if (!returned) android.util.Log.e("tinydroid", "new app could not go back to " + apk + "; kept at " + to);
+            unstage(apk, stage, parts);
             if (old != null) {
                 boolean back = true;
                 if (fileAside) back &= restore(bakFile, new File(old.file), "app " + pkg);
