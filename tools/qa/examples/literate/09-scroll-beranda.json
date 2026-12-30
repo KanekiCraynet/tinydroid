@@ -11,6 +11,10 @@
    "timeout": 15
   },
   {
+   "action": "assert_absent",
+   "text": "Novel Pilihan"
+  },
+  {
    "action": "swipe_up"
   },
   {

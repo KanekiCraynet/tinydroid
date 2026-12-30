@@ -73,8 +73,13 @@ class Checks(unittest.TestCase):
         # Novel only exists with saved progress/bookshelf state, so a fresh
         # guest run must not anchor on it.
         actions = [(s["action"], s.get("text", "")) for s in scroll["steps"]]
-        self.assertLess(actions.index(("swipe_up", "")),
-                        actions.index(("wait_for", "Novel Pilihan")))
+        swipe_at = actions.index(("swipe_up", ""))
+        self.assertLess(swipe_at, actions.index(("wait_for", "Novel Pilihan")))
+        # No wait/assert may see Novel Pilihan before the swipe; the only
+        # pre-swipe mention is its absence, which proves the scroll moved.
+        self.assertFalse(any(a in ("wait_for", "assert_text") and t == "Novel Pilihan"
+                             for a, t in actions[:swipe_at]))
+        self.assertIn(("assert_absent", "Novel Pilihan"), actions[:swipe_at])
         self.assertIn("Mulai Baca", absent)
         self.assertFalse(any("Koleksi Novel" in t for t in waited))
 
