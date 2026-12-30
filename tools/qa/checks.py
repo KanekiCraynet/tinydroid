@@ -58,7 +58,10 @@ def visual_diff(base, cur, masks=(), tol=16, diff_out=None):
         return {'same_size': False, 'baseline': [w1, h1], 'current': [w2, h2], 'changed_pct': 100.0}
     def rgb(p, c, i):
         o = i * c
-        return (p[o], p[o], p[o]) if c < 3 else (p[o], p[o+1], p[o+2])
+        if c == 1: return (p[o], p[o], p[o], 255)
+        if c == 2: return (p[o], p[o], p[o], p[o+1])
+        if c == 3: return (p[o], p[o+1], p[o+2], 255)
+        return (p[o], p[o+1], p[o+2], p[o+3])
     changed = total = 0; bbox = None; diff = bytearray(w1*h1*3)
     for y in range(h1):
         if not masks and p1[y*w1*c1:(y+1)*w1*c1] == p2[y*w1*c2:(y+1)*w1*c2] and c1 == c2:
@@ -72,7 +75,7 @@ def visual_diff(base, cur, masks=(), tol=16, diff_out=None):
                 continue
             total += 1; i = y*w1 + x
             a, b = rgb(p1, c1, i), rgb(p2, c2, i)
-            d = max(abs(a[k]-b[k]) for k in range(3))
+            d = max(abs(a[k]-b[k]) for k in range(4))
             o = i * 3
             if d > tol:
                 changed += 1; diff[o:o+3] = b'\xff\x00\x00'
@@ -83,7 +86,7 @@ def visual_diff(base, cur, masks=(), tol=16, diff_out=None):
     if diff_out:
         png_write(diff_out, w1, h1, 3, bytes(diff))
     return {'same_size': True, 'size': [w1, h1], 'changed_px': changed, 'compared_px': total,
-            'changed_pct': round(100.0*changed/max(total, 1), 4), 'bbox': bbox, 'tol': tol, 'masks': list(masks)}
+            'changed_pct': round(100.0*changed/total, 4) if total else 100.0, 'bbox': bbox, 'tol': tol, 'masks': list(masks)}
 
 # ---------- Accessibility from hierarchy ----------
 def a11y(xml_text, min_target_px=96):

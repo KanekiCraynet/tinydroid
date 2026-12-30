@@ -53,5 +53,22 @@ class Subflows(unittest.TestCase):
             with self.assertRaises(ValueError):
                 runner.load_flow(f, ["x", "y", "z"])
 
+class ReviewGuards(unittest.TestCase):
+    def test_selector_all_fields_must_match(self):
+        self.assertIsNone(runner.find(XML, text="Home", desc="Greeting"))
+        self.assertIsNotNone(runner.find(XML, text="Welcome back", desc="Greeting"))
+    def test_safe_name(self):
+        self.assertEqual(runner.safe_name("01-launch"), "01-launch")
+        for bad in ("../x", "a/b", "..", ""):
+            with self.assertRaises(ValueError):
+                runner.safe_name(bad)
+    def test_full_mask_and_alpha(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = Path(d)/"a.png", Path(d)/"b.png"
+            checks.png_write(a, 2, 2, 4, bytes([0,0,0,0]*4))
+            checks.png_write(b, 2, 2, 4, bytes([0,0,0,255]*4))
+            self.assertEqual(checks.visual_diff(a, b)["changed_px"], 4)
+            self.assertEqual(checks.visual_diff(a, b, masks=[[0,0,2,2]])["changed_pct"], 100.0)
+
 if __name__ == "__main__":
     unittest.main()
