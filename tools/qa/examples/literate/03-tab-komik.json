@@ -1,0 +1,17 @@
+{
+ "name": "03-tab-komik",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Komik"
+  },
+  {
+   "action": "wait_for",
+   "text": "Cari manga, manhwa, atau webtoon...",
+   "timeout": 15
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

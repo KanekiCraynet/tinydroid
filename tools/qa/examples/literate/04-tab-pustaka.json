@@ -1,0 +1,17 @@
+{
+ "name": "04-tab-pustaka",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Pustaka"
+  },
+  {
+   "action": "wait_for",
+   "text": "Perpustakaan",
+   "timeout": 15
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

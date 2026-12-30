@@ -1,0 +1,13 @@
+{
+ "name": "08-search-back",
+ "steps": [
+  {
+   "action": "back"
+  },
+  {
+   "action": "wait_for",
+   "text": "LITERATE",
+   "timeout": 15
+  }
+ ]
+}

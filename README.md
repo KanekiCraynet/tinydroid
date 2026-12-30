@@ -46,6 +46,8 @@ and open http://localhost:8080.
     adb install app-debug.apk
     adb logcat
 
+Agents can run scripted QA scenarios and collect checkable evidence: see [tools/qa](tools/qa/README.md).
+
 Android Studio, Gradle, Flutter and React Native find the device like any other. On Linux, start it with `--adb` for that. `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. Only a debugger (JDWP) is missing so far. [More about adb](docs/usage.md#developing-with-adb)
 
 ## How it fits into 50 MB

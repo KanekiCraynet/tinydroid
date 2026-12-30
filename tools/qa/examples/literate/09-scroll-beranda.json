@@ -1,0 +1,30 @@
+{
+ "name": "09-scroll-beranda",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Beranda"
+  },
+  {
+   "action": "wait_for",
+   "text": "Mulai Baca",
+   "timeout": 15
+  },
+  {
+   "action": "swipe_up"
+  },
+  {
+   "action": "wait_for",
+   "text": "286 ch \u00b7 Completed",
+   "timeout": 15
+  },
+  {
+   "action": "assert_absent",
+   "text": "Versi Web Novel asli",
+   "contains": true
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

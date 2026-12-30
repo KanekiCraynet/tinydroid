@@ -1,0 +1,4 @@
+{"name": "02-tab-navigation", "package": "com.example.app", "steps": [
+ {"action": "tap", "desc": "Settings"},
+ {"action": "assert_text", "text": "Settings"},
+ {"action": "back"}]}

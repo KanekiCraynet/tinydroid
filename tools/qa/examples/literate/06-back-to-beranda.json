@@ -1,0 +1,14 @@
+{
+ "name": "06-back-to-beranda",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Beranda"
+  },
+  {
+   "action": "wait_for",
+   "text": "LITERATE",
+   "timeout": 15
+  }
+ ]
+}

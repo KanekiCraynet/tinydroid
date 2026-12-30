@@ -1,0 +1,18 @@
+{
+ "name": "07-search-open",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Search"
+  },
+  {
+   "action": "wait_for",
+   "text": "Cari",
+   "contains": true,
+   "timeout": 15
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "name": "05-tab-profil-guest",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Profil"
+  },
+  {
+   "action": "wait_for",
+   "text": "Masuk ke Akun Literate",
+   "timeout": 15
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}
