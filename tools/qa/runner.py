@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ADB = None  # set in main
+NET_ENABLED = False  # set in main from --net
 
 def sh(cmd, timeout=60, binary=False):
     r = subprocess.run(cmd, capture_output=True, timeout=timeout)
@@ -90,7 +91,11 @@ def load_flow(path, stack):
 def run_scenario(sc, evdir, base_dir='.', stack=(), a11y_strict=False):
     evdir.mkdir(parents=True, exist_ok=True)
     steps_out, ok = [], True
-    if sc.get('clear_state') and sc.get('package'):
+    if sc.get('offline') and NET_ENABLED:
+        steps_out.append({'step': 'offline', 'action': 'assert_offline', 'passed': False,
+                          'detail': 'scenario requires offline but runner was started with --net', 'sec': 0})
+        ok = False
+    if ok and sc.get('clear_state') and sc.get('package'):
         rc, out, err = adb('shell', 'pm', 'clear', sc['package'], timeout=30)
         cleared = rc == 0 and 'Success' in out
         steps_out.append({'step': 'clear_state', 'action': 'clear_state', 'passed': cleared,
@@ -104,6 +109,9 @@ def run_scenario(sc, evdir, base_dir='.', stack=(), a11y_strict=False):
             if action in ('wait_for', 'assert_text'):
                 hit, _ = wait_for(timeout=step.get('timeout', 20), **sel(step))
                 passed, detail = bool(hit), f"found={bool(hit)}"
+            elif action == 'assert_offline':
+                passed = not NET_ENABLED
+                detail = 'net=off' if passed else 'net=on (--net passed): offline condition not established'
             elif action == 'assert_absent':
                 xml = hierarchy()
                 if not nodes(xml):
@@ -122,7 +130,11 @@ def run_scenario(sc, evdir, base_dir='.', stack=(), a11y_strict=False):
             elif action == 'back':
                 rc, _, err = adb('shell', 'input', 'keyevent', '4'); passed = rc == 0; detail = '' if rc == 0 else f'back rc={rc}: {err.strip()}'; time.sleep(step.get('settle', 2))
             elif action == 'swipe_up':
-                rc, _, err = adb('shell', 'input', 'swipe', '540', '1600', '540', '600', '300'); passed = rc == 0; detail = '' if rc == 0 else f'swipe rc={rc}: {err.strip()}'; time.sleep(step.get('settle', 2))
+                _, size, _ = adb('shell', 'wm', 'size')
+                m = re.search(r'(\d+)x(\d+)', size)
+                w, h = (int(m.group(1)), int(m.group(2))) if m else (720, 1280)
+                rc, _, err = adb('shell', 'input', 'swipe', str(w // 2), str(h * 3 // 4), str(w // 2), str(h // 3), '300')
+                passed = rc == 0; detail = f'swipe {w}x{h}' if rc == 0 else f'swipe rc={rc}: {err.strip()}'; time.sleep(step.get('settle', 2))
             elif action == 'input_text':
                 rc, _, err = adb('shell', 'input', 'text', shlex.quote(step['text'].replace(' ', '%s'))); passed = rc == 0; detail = '' if rc == 0 else f'input rc={rc}: {err.strip()}'; time.sleep(step.get('settle', 2))
             elif action == 'sleep':
@@ -170,7 +182,7 @@ def run_scenario(sc, evdir, base_dir='.', stack=(), a11y_strict=False):
     return result
 
 def main():
-    global ADB
+    global ADB, NET_ENABLED
     ap = argparse.ArgumentParser()
     ap.add_argument('--tinydroid', required=True)
     ap.add_argument('--apk', required=True)
@@ -180,23 +192,34 @@ def main():
     ap.add_argument('--net', action='store_true')
     ap.add_argument('--serve-port', type=int, default=18080)
     ap.add_argument('--a11y-strict', action='store_true')
+    ap.add_argument('--allowlist', required=True, help='allowlist json: only listed packages may run')
+    ap.add_argument('--aapt2', required=True, help='aapt2 binary for the allowlist gate')
     ap.add_argument('--tinydroid-commit', default='unknown')
     a = ap.parse_args()
     ADB = str(Path(a.adb).resolve()) if '/' in a.adb else a.adb
     a.tinydroid = str(Path(a.tinydroid).resolve()); a.apk = str(Path(a.apk).resolve())
     a.scenarios = str(Path(a.scenarios).resolve()); a.evidence = str(Path(a.evidence).resolve())
+    NET_ENABLED = a.net
     ev = Path(a.evidence); ev.mkdir(parents=True, exist_ok=True)
+    allow = qa_checks.allowlist_check(a.apk, str(Path(a.aapt2).resolve()) if '/' in a.aapt2 else a.aapt2,
+                                      json.loads(Path(a.allowlist).read_text()))
     apk_hash = hashlib.sha256(Path(a.apk).read_bytes()).hexdigest()
     cmd = [a.tinydroid, '--serve', str(a.serve_port), '--adb', '5555']
     if a.net:
         cmd.append('--net')
     cmd.append(a.apk)
-    log = open(ev / 'tinydroid.log', 'w')
-    proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=str(Path(a.tinydroid).resolve().parent))
     results = []
     startup_error = None
+    proc = None
+    if not allow['allowed']:
+        startup_error = f"allowlist refusal: {allow['reason']} (package={allow['package']} debuggable={allow['debuggable']})"
+    else:
+        log = open(ev / 'tinydroid.log', 'w')
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=str(Path(a.tinydroid).resolve().parent))
     sh([ADB, 'disconnect', 'localhost:5555'], timeout=10)
     try:
+        if proc is None:
+            raise RuntimeError(startup_error)
         deadline = time.time() + 60
         while time.time() < deadline:
             if proc.poll() is not None:
@@ -217,15 +240,16 @@ def main():
     except Exception as e:
         startup_error = f'{type(e).__name__}: {e}'
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
     redact_hits = qa_checks.redact_scan(ev)
     scenario_hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
                        for f in sorted(Path(a.scenarios).glob('*.json'))}
-    summary = {'apk': a.apk, 'apk_sha256': apk_hash, 'net': a.net,
+    summary = {'apk': a.apk, 'apk_sha256': apk_hash, 'net': a.net, 'allowlist': allow,
                'tinydroid_commit': a.tinydroid_commit, 'scenario_sha256': scenario_hashes,
                'redact_hits': len(redact_hits),
                'passed': sum(r['passed'] for r in results), 'total': len(results),

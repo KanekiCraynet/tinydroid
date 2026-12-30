@@ -6,8 +6,9 @@
    "desc": "Profil"
   },
   {
-   "action": "sleep",
-   "seconds": 3
+   "action": "wait_for",
+   "text": "Masuk ke Akun Literate",
+   "timeout": 15
   },
   {
    "action": "screenshot"

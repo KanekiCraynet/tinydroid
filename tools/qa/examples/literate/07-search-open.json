@@ -6,8 +6,10 @@
    "desc": "Search"
   },
   {
-   "action": "sleep",
-   "seconds": 3
+   "action": "wait_for",
+   "text": "Cari",
+   "contains": true,
+   "timeout": 15
   },
   {
    "action": "screenshot"

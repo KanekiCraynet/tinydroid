@@ -7,7 +7,7 @@
   },
   {
    "action": "wait_for",
-   "text": "Novel Pilihan",
+   "text": "Cari judul novel atau penulis...",
    "timeout": 15
   },
   {

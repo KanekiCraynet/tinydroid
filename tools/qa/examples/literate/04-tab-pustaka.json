@@ -6,8 +6,9 @@
    "desc": "Pustaka"
   },
   {
-   "action": "sleep",
-   "seconds": 3
+   "action": "wait_for",
+   "text": "Perpustakaan",
+   "timeout": 15
   },
   {
    "action": "screenshot"

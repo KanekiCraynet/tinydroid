@@ -42,7 +42,23 @@ class Checks(unittest.TestCase):
             self.assertNotIn("supersecretvalue123", json.dumps(hits))
     def test_allowlist_refusal_logic(self):
         allow = {"packages": ["com.example.app"], "allow_release": False}
-        self.assertNotIn("com.other", allow["packages"])
+        orig = checks.apk_package
+        try:
+            checks.apk_package = lambda apk, aapt2: {"package": "com.other", "version": "1", "debuggable": True}
+            self.assertFalse(checks.allowlist_check("x.apk", "aapt2", allow)["allowed"])
+            checks.apk_package = lambda apk, aapt2: {"package": "com.example.app", "version": "1", "debuggable": False}
+            self.assertFalse(checks.allowlist_check("x.apk", "aapt2", allow)["allowed"])
+            checks.apk_package = lambda apk, aapt2: {"package": "com.example.app", "version": "1", "debuggable": True}
+            self.assertTrue(checks.allowlist_check("x.apk", "aapt2", allow)["allowed"])
+        finally:
+            checks.apk_package = orig
+    def test_examples_have_no_sleep_and_offline_marked(self):
+        root = Path(__file__).resolve().parents[1] / "examples"
+        for f in root.rglob("*.json"):
+            self.assertNotIn('"sleep"', f.read_text(), f.name)
+        offline = json.loads((root / "literate" / "10-offline-state.json").read_text())
+        self.assertTrue(offline["offline"])
+        self.assertEqual(offline["steps"][0]["action"], "assert_offline")
 
 class Subflows(unittest.TestCase):
     def test_cycle_and_depth(self):

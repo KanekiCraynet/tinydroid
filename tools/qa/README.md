@@ -7,14 +7,16 @@ runtime footprint in the tinydroid binary.
 ## Run
 
 ```sh
-python3 tools/qa/checks.py allowlist app.apk --aapt2 aapt2 --allow allowlist.json
 python3 tools/qa/runner.py --tinydroid ./tinydroid --apk app.apk --adb adb \
+  --allowlist allowlist.json --aapt2 aapt2 \
   --scenarios tools/qa/examples/literate --evidence out/run1
 python3 -m unittest tools/qa/tests/test_qa.py
 ```
 
 Tinydroid is started localhost-only (`--serve`, `--adb 5555`); network stays
-off unless `--net` is passed. Own/trusted debug APKs only (allowlist gate).
+off unless `--net` is passed. Own/trusted debug APKs only: the runner itself enforces the allowlist gate
+(`--allowlist` + `--aapt2` are required) and refuses to start tinydroid for
+an unlisted or non-debuggable package.
 Never use real credentials in scenarios or evidence; the bundle is
 redaction-scanned and the run fails if secret-shaped strings appear.
 
@@ -25,10 +27,14 @@ redaction-scanned and the run fails if secret-shaped strings appear.
 | `name` | Scenario name, also its evidence folder |
 | `package` | App package (needed for `clear_state`) |
 | `clear_state` | Optional; `pm clear` before steps, recorded in evidence |
+| `offline` | Optional; scenario refuses to run when `--net` is passed |
 | `steps[]` | Ordered steps, see below |
 
 Steps: `wait_for`, `assert_text`, `assert_absent`, `tap`, `back`, `swipe_up`,
-`input_text`, `screenshot`, `sleep` (explicit, flagged in the report), and
+`input_text`, `screenshot`, `assert_offline` (fails when the runner was
+started with `--net`; a scenario may also set `"offline": true` to refuse
+the whole scenario under `--net`), `sleep` (explicit, flagged in the
+report; examples never use it), and
 `run_flow` (`{"action":"run_flow","flow":"other.json"}`, depth limit 3, cycles
 refused). Selectors: `resource_id` > `desc` > `text`; `contains` and `regex`
 match modes; per-step `timeout`. Waits poll the hierarchy until the condition

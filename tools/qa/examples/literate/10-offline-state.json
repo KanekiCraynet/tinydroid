@@ -2,11 +2,20 @@
  "name": "10-offline-state",
  "steps": [
   {
-   "action": "assert_text",
+   "action": "assert_offline"
+  },
+  {
+   "action": "tap",
    "desc": "Beranda"
+  },
+  {
+   "action": "wait_for",
+   "text": "LITERATE",
+   "timeout": 15
   },
   {
    "action": "screenshot"
   }
- ]
+ ],
+ "offline": true
 }
