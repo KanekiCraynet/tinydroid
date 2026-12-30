@@ -44,6 +44,9 @@ Examples: `examples/` holds three generic scenarios with a placeholder
 package; `examples/literate/` is the app-specific set they were generalised
 from. The Literate set assumes a fresh guest session with the age gate
 locked, so age-gated titles stay hidden (scenario 09 asserts that).
+Scenario 09 anchors on Novel Pilihan after one swipe: the wrapped genre
+chips push it below the fold, and Koleksi Novel only appears with saved
+progress/bookshelf state, so it is not a fresh-guest anchor.
 
 ## Evidence
 

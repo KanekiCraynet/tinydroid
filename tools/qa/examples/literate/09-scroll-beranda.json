@@ -11,15 +11,11 @@
    "timeout": 15
   },
   {
-   "action": "assert_text",
-   "text": "Novel Pilihan"
-  },
-  {
    "action": "swipe_up"
   },
   {
    "action": "wait_for",
-   "text": "Koleksi Novel",
+   "text": "Novel Pilihan",
    "timeout": 15
   },
   {
