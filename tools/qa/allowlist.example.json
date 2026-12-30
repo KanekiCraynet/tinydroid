@@ -1,0 +1,1 @@
+{"allow_release": false, "note": "Own/trusted debug APKs only. Copy to allowlist.json and list your packages.", "packages": ["com.example.app"]}

@@ -1,0 +1,16 @@
+{
+ "name": "05-tab-profil-guest",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Profil"
+  },
+  {
+   "action": "sleep",
+   "seconds": 3
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

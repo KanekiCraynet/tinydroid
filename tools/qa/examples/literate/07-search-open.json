@@ -1,0 +1,16 @@
+{
+ "name": "07-search-open",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Search"
+  },
+  {
+   "action": "sleep",
+   "seconds": 3
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

@@ -1,0 +1,4 @@
+{"name": "01-launch-assert", "package": "com.example.app", "steps": [
+ {"action": "wait_for", "text": "Home", "timeout": 30},
+ {"action": "assert_absent", "text": "Crash"},
+ {"action": "screenshot"}]}

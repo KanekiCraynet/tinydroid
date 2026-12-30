@@ -1,0 +1,4 @@
+{"name": "03-search-open-back", "package": "com.example.app", "steps": [
+ {"action": "tap", "desc": "Search"},
+ {"action": "input_text", "text": "hello"},
+ {"action": "back"}]}

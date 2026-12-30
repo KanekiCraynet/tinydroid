@@ -1,0 +1,17 @@
+{
+ "name": "02-tab-novel",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Novel"
+  },
+  {
+   "action": "wait_for",
+   "text": "Novel Pilihan",
+   "timeout": 15
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

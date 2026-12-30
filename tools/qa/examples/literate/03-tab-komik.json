@@ -1,0 +1,20 @@
+{
+ "name": "03-tab-komik",
+ "steps": [
+  {
+   "action": "tap",
+   "desc": "Komik"
+  },
+  {
+   "action": "sleep",
+   "seconds": 3
+  },
+  {
+   "action": "assert_text",
+   "desc": "Komik"
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

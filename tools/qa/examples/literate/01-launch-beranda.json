@@ -1,0 +1,17 @@
+{
+ "name": "01-launch-beranda",
+ "steps": [
+  {
+   "action": "wait_for",
+   "text": "LITERATE",
+   "timeout": 30
+  },
+  {
+   "action": "assert_text",
+   "desc": "Beranda"
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

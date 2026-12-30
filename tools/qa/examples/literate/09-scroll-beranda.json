@@ -1,0 +1,15 @@
+{
+ "name": "09-scroll-beranda",
+ "steps": [
+  {
+   "action": "swipe_up"
+  },
+  {
+   "action": "sleep",
+   "seconds": 2
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

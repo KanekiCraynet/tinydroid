@@ -1,0 +1,12 @@
+{
+ "name": "10-offline-state",
+ "steps": [
+  {
+   "action": "assert_text",
+   "desc": "Beranda"
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}
