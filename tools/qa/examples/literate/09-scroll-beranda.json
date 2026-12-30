@@ -11,7 +11,7 @@
    "timeout": 15
   },
   {
-   "action": "assert_text",
+   "action": "assert_absent",
    "text": "Novel Pilihan"
   },
   {
@@ -19,7 +19,7 @@
   },
   {
    "action": "wait_for",
-   "text": "Koleksi Novel",
+   "text": "Novel Pilihan",
    "timeout": 15
   },
   {

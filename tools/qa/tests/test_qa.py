@@ -68,6 +68,20 @@ class Checks(unittest.TestCase):
         waited = [" ".join(str(s.get(k, "")) for k in ("text", "desc", "resource_id"))
                   for s in scroll["steps"] if s["action"] in ("wait_for", "assert_text", "tap")]
         self.assertFalse(any("286 ch" in t or "Mushoku" in t for t in waited))
+        # Wrapped genre chips push Novel Pilihan below the fold, so it is
+        # waited for after the swipe, never asserted before it. Koleksi
+        # Novel only exists with saved progress/bookshelf state, so a fresh
+        # guest run must not anchor on it.
+        actions = [(s["action"], s.get("text", "")) for s in scroll["steps"]]
+        swipe_at = actions.index(("swipe_up", ""))
+        self.assertLess(swipe_at, actions.index(("wait_for", "Novel Pilihan")))
+        # No wait/assert may see Novel Pilihan before the swipe; the only
+        # pre-swipe mention is its absence, which proves the scroll moved.
+        self.assertFalse(any(a in ("wait_for", "assert_text") and t == "Novel Pilihan"
+                             for a, t in actions[:swipe_at]))
+        self.assertIn(("assert_absent", "Novel Pilihan"), actions[:swipe_at])
+        self.assertIn("Mulai Baca", absent)
+        self.assertFalse(any("Koleksi Novel" in t for t in waited))
 
 class Subflows(unittest.TestCase):
     def test_cycle_and_depth(self):
