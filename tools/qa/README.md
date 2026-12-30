@@ -42,7 +42,8 @@ holds — never fixed sleeps.
 
 Examples: `examples/` holds three generic scenarios with a placeholder
 package; `examples/literate/` is the app-specific set they were generalised
-from.
+from. The Literate set assumes a fresh guest session with the age gate
+locked, so age-gated titles stay hidden (scenario 09 asserts that).
 
 ## Evidence
 

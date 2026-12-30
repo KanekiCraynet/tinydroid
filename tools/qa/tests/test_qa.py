@@ -59,6 +59,15 @@ class Checks(unittest.TestCase):
         offline = json.loads((root / "literate" / "10-offline-state.json").read_text())
         self.assertTrue(offline["offline"])
         self.assertEqual(offline["steps"][0]["action"], "assert_offline")
+        # Age-gate locked: the R15 title stays hidden after scrolling Beranda;
+        # scenario 09 must prove absence, never wait for the gated title.
+        scroll = json.loads((root / "literate" / "09-scroll-beranda.json").read_text())
+        absent = [s.get("text", "") for s in scroll["steps"] if s["action"] == "assert_absent"]
+        self.assertIn("Mushoku", absent)
+        self.assertIn("286 ch \u00b7 Completed", absent)
+        waited = [" ".join(str(s.get(k, "")) for k in ("text", "desc", "resource_id"))
+                  for s in scroll["steps"] if s["action"] in ("wait_for", "assert_text", "tap")]
+        self.assertFalse(any("286 ch" in t or "Mushoku" in t for t in waited))
 
 class Subflows(unittest.TestCase):
     def test_cycle_and_depth(self):
