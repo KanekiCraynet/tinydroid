@@ -1,3 +1,5 @@
+> **About this fork:** Dzakri Phalosa Nugroho's agentic-QA fork of [zhinea/tinydroid](https://github.com/zhinea/tinydroid), frozen at the Apache-2.0 fork point. Upstream merged contributions: [#63](https://github.com/zhinea/tinydroid/pull/63), [#65](https://github.com/zhinea/tinydroid/pull/65), [#127](https://github.com/zhinea/tinydroid/pull/127), [#128](https://github.com/zhinea/tinydroid/pull/128). The README below is upstream's.
+
 <p align="center">
   <img src="assets/banner.svg" alt="Tinydroid: an entire Android emulator in 50 MB of RAM" width="100%">
 </p>
