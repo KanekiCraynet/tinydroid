@@ -11,6 +11,10 @@
    "timeout": 15
   },
   {
+   "action": "assert_text",
+   "text": "Novel Pilihan"
+  },
+  {
    "action": "swipe_up"
   },
   {
@@ -20,18 +24,16 @@
   },
   {
    "action": "assert_absent",
+   "text": "Novel Pilihan"
+  },
+  {
+   "action": "assert_absent",
    "text": "Mushoku",
    "contains": true
   },
   {
    "action": "assert_absent",
-   "text": "286 ch",
-   "contains": true
-  },
-  {
-   "action": "assert_absent",
-   "text": "Versi Web Novel asli",
-   "contains": true
+   "text": "286 ch · Completed"
   },
   {
    "action": "screenshot"
