@@ -1269,7 +1269,7 @@ impl Vm {
         let h = unsafe { &mut *hp };
         if full { self.ext.files.fs.scan(true); }
         // Before somebody hears that the heap is full, whatever only soft references lead to goes: Java promises that, and caches of apps count on it. What waits for its
-        // finalizer has not got as much time as usual either
+        // finalizer and is due goes now; the rest keeps its grace, or a descriptor an app still holds would close under it
         let short = full && !self.soft_clear && (h.asked.is_some() || h.scarce(0));
         if short { self.soft_clear = true; }
         h.tally.begin(full as usize, t0);
@@ -1327,7 +1327,7 @@ impl Vm {
         let last = ended || !full && self.gc_steps(h.held(), most, least, far);
         if cfg!(feature = "trace") && self.heap.check && last { self.verify(); }
         if self.pending_refs != 0 { crate::natives::lang::enqueue_refs(self); }
-        if short { self.soft_clear = false; for _ in 0..2 { self.finalize(t0); } }
+        if short { self.soft_clear = false; if t0 >= self.finals_at { self.finalize(t0); } }
         if full { self.ext.files.fs.scan(false); }
         let dt = self.host.now() - t0;
         self.gc_took(if last { LAST } else { full as usize }, dt);
@@ -1578,7 +1578,7 @@ impl Vm {
     }
     /// Many apps keep only the FileDescriptor of a ParcelFileDescriptor or a stream, whose finalizer closes it. The collector here comes more often than the one of a phone, which
     /// may take seconds to find out: so finalizers wait for one or two times this long.
-    fn grace(&self) -> u64 { if self.tight { 300_000_000 } else { 1_000_000_000 } }
+    fn grace(&self) -> u64 { 1_000_000_000 }
     /// What was dropped a while ago is finalized now.
     fn finalize(&mut self, now: u64) {
         let [young, old] = self.finals;
