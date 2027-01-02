@@ -6,8 +6,12 @@
   },
   {
    "action": "wait_for",
-   "text": "LITERATE",
+   "text": "Literate",
    "timeout": 15
+  },
+  {
+   "action": "assert_text",
+   "text": "Midnight Library"
   }
  ]
 }

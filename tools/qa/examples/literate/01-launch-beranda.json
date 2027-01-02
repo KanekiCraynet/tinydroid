@@ -3,8 +3,12 @@
  "steps": [
   {
    "action": "wait_for",
-   "text": "LITERATE",
+   "text": "Literate",
    "timeout": 30
+  },
+  {
+   "action": "assert_text",
+   "text": "Midnight Library"
   },
   {
    "action": "assert_text",

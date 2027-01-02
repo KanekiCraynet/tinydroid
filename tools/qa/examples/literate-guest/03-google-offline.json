@@ -1,0 +1,50 @@
+{
+ "name": "03-google-offline",
+ "offline": true,
+ "steps": [
+  {
+   "action": "wait_for",
+   "text": "Literate",
+   "timeout": 30
+  },
+  {
+   "action": "tap",
+   "text": "Sign in"
+  },
+  {
+   "action": "wait_for",
+   "text": "Selamat Datang Kembali",
+   "timeout": 15
+  },
+  {
+   "action": "tap",
+   "text": "Lanjut dengan Google",
+   "settle": 6
+  },
+  {
+   "action": "wait_for",
+   "text": "Masuk dengan Google belum tersedia saat ini. Gunakan email dan kata sandi.",
+   "timeout": 15
+  },
+  {
+   "action": "assert_absent",
+   "text": "SUPABASE_URL",
+   "contains": true
+  },
+  {
+   "action": "screenshot"
+  },
+  {
+   "action": "tap",
+   "desc": "Tutup"
+  },
+  {
+   "action": "assert_absent",
+   "text": "Selamat Datang Kembali"
+  },
+  {
+   "action": "assert_text",
+   "text": "Sign in"
+  }
+ ]
+}

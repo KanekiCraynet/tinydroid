@@ -1,0 +1,66 @@
+{
+ "name": "02-validation",
+ "offline": true,
+ "steps": [
+  {
+   "action": "wait_for",
+   "text": "Literate",
+   "timeout": 30
+  },
+  {
+   "action": "tap",
+   "text": "Sign in"
+  },
+  {
+   "action": "wait_for",
+   "text": "Selamat Datang Kembali",
+   "timeout": 15
+  },
+  {
+   "action": "tap",
+   "text": "Masuk"
+  },
+  {
+   "action": "wait_for",
+   "text": "Masukkan email atau username.",
+   "timeout": 10
+  },
+  {
+   "action": "tap",
+   "text": "Email atau username"
+  },
+  {
+   "action": "input_text",
+   "text": "tamu"
+  },
+  {
+   "action": "tap",
+   "text": "Kata sandi"
+  },
+  {
+   "action": "input_text",
+   "text": "abc"
+  },
+  {
+   "action": "tap",
+   "text": "Masuk",
+   "timeout": 10
+  },
+  {
+   "action": "wait_for",
+   "text": "Kata sandi minimal 6 karakter.",
+   "timeout": 10
+  },
+  {
+   "action": "screenshot"
+  },
+  {
+   "action": "tap",
+   "desc": "Tutup"
+  },
+  {
+   "action": "assert_absent",
+   "text": "Selamat Datang Kembali"
+  }
+ ]
+}
