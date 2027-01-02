@@ -64,10 +64,13 @@ class Checks(unittest.TestCase):
         # assert it, never its absence.
         scroll = json.loads((root / "literate" / "09-scroll-beranda.json").read_text())
         absent = [s.get("text", "") for s in scroll["steps"] if s["action"] == "assert_absent"]
-        self.assertNotIn("Mushoku", absent)
+        self.assertFalse(any("Mushoku" in t for t in absent))
         waited = [" ".join(str(s.get(k, "")) for k in ("text", "desc", "resource_id"))
                   for s in scroll["steps"] if s["action"] in ("wait_for", "assert_text", "tap")]
-        self.assertTrue(any("Mushoku Tensei (WN)" in t for t in waited))
+        # Exact pre-swipe visibility assertion, not a tap/wait mention.
+        actions_all = [(s["action"], s.get("text", "")) for s in scroll["steps"]]
+        self.assertIn(("assert_text", "Mushoku Tensei (WN)"),
+                      actions_all[:actions_all.index(("swipe_up", ""))])
         # Populer Minggu Ini is composed below the fold before any
         # swipe, so scroll proof is the hero button disappearing
         # after it. Koleksi Novel only exists with saved
