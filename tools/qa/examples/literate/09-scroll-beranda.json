@@ -7,33 +7,24 @@
   },
   {
    "action": "wait_for",
-   "text": "Mulai Baca",
+   "text": "Baca Sekarang →",
    "timeout": 15
   },
   {
-   "action": "assert_absent",
-   "text": "Novel Pilihan"
+   "action": "assert_text",
+   "text": "Mushoku Tensei (WN)"
   },
   {
    "action": "swipe_up"
   },
   {
    "action": "wait_for",
-   "text": "Novel Pilihan",
+   "text": "Populer Minggu Ini",
    "timeout": 15
   },
   {
    "action": "assert_absent",
-   "text": "Mulai Baca"
-  },
-  {
-   "action": "assert_absent",
-   "text": "Mushoku",
-   "contains": true
-  },
-  {
-   "action": "assert_absent",
-   "text": "286 ch · Completed"
+   "text": "Baca Sekarang →"
   },
   {
    "action": "screenshot"

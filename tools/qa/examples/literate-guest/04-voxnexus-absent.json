@@ -1,0 +1,59 @@
+{
+ "name": "04-voxnexus-absent",
+ "offline": true,
+ "steps": [
+  {
+   "action": "wait_for",
+   "text": "Literate",
+   "timeout": 30
+  },
+  {
+   "action": "tap",
+   "desc": "Menu"
+  },
+  {
+   "action": "wait_for",
+   "text": "Pengaturan",
+   "timeout": 15
+  },
+  {
+   "action": "tap",
+   "text": "Pengaturan"
+  },
+  {
+   "action": "wait_for",
+   "text": "Pengaturan",
+   "timeout": 15
+  },
+  {
+   "action": "swipe_up"
+  },
+  {
+   "action": "wait_for",
+   "text": "Terjemahan & Penyimpanan",
+   "timeout": 15
+  },
+  {
+   "action": "wait_for",
+   "text": "Model VoxNexus di Perangkat",
+   "timeout": 15
+  },
+  {
+   "action": "wait_for",
+   "text": "tanpa model",
+   "contains": true,
+   "timeout": 15
+  },
+  {
+   "action": "assert_text",
+   "text": "Unduh Model"
+  },
+  {
+   "action": "assert_text",
+   "text": "Impor File"
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}

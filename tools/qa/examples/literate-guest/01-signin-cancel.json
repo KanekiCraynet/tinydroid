@@ -1,0 +1,45 @@
+{
+ "name": "01-signin-cancel",
+ "offline": true,
+ "steps": [
+  {
+   "action": "assert_offline"
+  },
+  {
+   "action": "wait_for",
+   "text": "Literate",
+   "timeout": 30
+  },
+  {
+   "action": "tap",
+   "text": "Sign in"
+  },
+  {
+   "action": "wait_for",
+   "text": "Selamat Datang Kembali",
+   "timeout": 15
+  },
+  {
+   "action": "assert_text",
+   "text": "Lanjut dengan Google"
+  },
+  {
+   "action": "screenshot"
+  },
+  {
+   "action": "tap",
+   "desc": "Tutup"
+  },
+  {
+   "action": "assert_absent",
+   "text": "Selamat Datang Kembali"
+  },
+  {
+   "action": "assert_text",
+   "text": "Sign in"
+  },
+  {
+   "action": "screenshot"
+  }
+ ]
+}
